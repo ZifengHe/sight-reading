@@ -93,6 +93,7 @@ body.dim-lh .vf-hlh,body.dim-rh .vf-hrh{opacity:.28}
 .vf-stavenote.on path,.vf-stavenote.on rect{fill:var(--accent)!important;stroke:var(--accent)!important}
 .vf-stavenote.hit path,.vf-stavenote.hit rect{fill:var(--ok);stroke:var(--ok)}
 .vf-stavenote.miss path,.vf-stavenote.miss rect{fill:var(--bad);stroke:var(--bad)}
+.vf-stavenote.early path,.vf-stavenote.early rect{fill:#e08a00;stroke:#e08a00}
 .vf-stavenote.expect path,.vf-stavenote.expect rect{fill:var(--expect);stroke:var(--expect)}
 #cursor{position:absolute;left:0;top:0;width:18px;pointer-events:none;z-index:5;border-radius:9px;
   background:linear-gradient(90deg,rgba(47,111,222,0) 0,rgba(47,111,222,.13) 30%,rgba(47,111,222,.13) 70%,rgba(47,111,222,0) 100%);will-change:transform}
@@ -212,7 +213,7 @@ body.nomidi .midi{display:none!important}
       <label>声音 <select id="selSound"><option value="all">全部播放（听+看）</option><option value="others">只播我不弹的手</option><option value="mine">只播我弹的手（示范）</option><option value="none">静音（只跟光标）</option></select></label>
       <label>我弹 <select id="selHand"><option value="both">双手</option><option value="rh">右手</option><option value="lh">左手</option></select></label>
       <label><input type="checkbox" id="cLoop"> 循环本曲 (L)</label>
-      <label><input type="checkbox" id="cCont" checked> 自动接下一首（全对、无错键才进）</label>
+      <label><input type="checkbox" id="cCont" checked> 自动接下一首（全对、无错键、不抬早才进）</label>
       <label><input type="checkbox" id="cScroll" checked> 换曲自动翻页</label>
       <label>预备拍 <select id="selCount"><option value="1">1 小节</option><option value="2">2 小节</option><option value="3">3 小节</option></select></label>
       <label><input type="checkbox" id="cKbd" checked> 屏幕键盘</label>
@@ -271,7 +272,7 @@ body.nomidi .midi{display:none!important}
 <div id="help"><div class="card">
   <button class="close">关闭</button>
   <h2>怎么用它练视奏</h2>
-  <p>整页是一条连续的乐谱：最前面是<b>节奏</b>级（右手只弹 G、左手只弹 C，只练节奏，从全音符慢速到十六分音符、三连音、两手不同节奏），然后从<b>入门</b>（中央C五指位置）开始，经过<b>一级到十级</b>，每级 198 首（共 2376 首），难度一首一首往上加。每首练习单独占一屏（两行），弹的时候谱面不动，弹完自动翻到下一首。每次打开都会重新谱写一套<b>从没见过的新谱</b>（视奏要练的就是“第一次看到”）。“设置”里显示的“谱号”可以记下来：网址后面加 <code>#谱号</code>（例如 <code>sight_reading.html#2024</code>）就能找回同一套；点“换一套新谱”则重新谱写全部练习。</p>
+  <p>整页是一条连续的乐谱：最前面是<b>节奏</b>级（右手只弹 G、左手只弹 C，只练节奏，从全音符慢速到十六分音符、三连音、两手不同节奏）和<b>基础和弦</b>级（左手弹三个音的和弦、右手弹旋律，从 C 和弦开始，加 G7、F，再换调，和弦名写在谱上），然后从<b>入门</b>（中央C五指位置）开始，经过<b>一级到十级</b>，每级 198 首（共 2574 首），难度一首一首往上加。每一级各自记住上次练到第几首，换级别或下次打开时回到那一首。每首练习单独占一屏（两行），弹的时候谱面不动，弹完自动翻到下一首。每次打开都会重新谱写一套<b>从没见过的新谱</b>（视奏要练的就是“第一次看到”）。“设置”里显示的“谱号”可以记下来：网址后面加 <code>#谱号</code>（例如 <code>sight_reading.html#2024</code>）就能找回同一套；点“换一套新谱”则重新谱写全部练习。</p>
   <h3>进入心流的方法</h3>
   <ul>
     <li><b>选一个“刚好有点难”的级别</b>：能弹对 80%–90% 就是最合适的难度。太轻松就往后跳，太吃力就退一级或把速度调慢。</li>
@@ -294,7 +295,7 @@ body.nomidi .midi{display:none!important}
   <h3>连接电子琴 / MIDI 键盘（Chrome、Edge）</h3>
   <ul>
     <li>用 USB 连接后，点“⚙ 设置”里的“🎹 连接 MIDI 键盘”。连上后工具栏里会出现 🎹 状态（手机横屏在左侧按钮下方），按任意琴键会显示音名（例如 C4），说明琴已经接通。</li>
-    <li><b>按 ▶ 播放，跟着光标弹</b>：弹对的音符变<span style="color:var(--ok)">绿</span>，漏掉的变<span style="color:var(--bad)">红</span>；小窗里实时显示 ✓弹对 ✗漏掉 错=多弹的音。每首结束会弹出这首的正确率。打开“自动接下一首”时，正确率 100%（每个音都弹对）而且一个错键都没有才进下一首，否则这一首从预备拍重新来一遍（没接 MIDI 键盘时没有评分，照旧直接接下一首）。不按播放时弹琴不会评分。</li>
+    <li><b>按 ▶ 播放，跟着光标弹</b>：弹对的音符变<span style="color:var(--ok)">绿</span>，漏掉的变<span style="color:var(--bad)">红</span>；小窗里实时显示 ✓弹对 ✗漏掉 错=多弹的音。每首结束会弹出这首的正确率。打开“自动接下一首”时，正确率 100%（每个音都弹对）一个错键都没有、也没有哪个音抬早才进下一首（时值没弹够就抬手，例如二分音符弹成四分音符，那个音会变<span style="color:#e08a00">橙色</span>，记为“抬早”；跳音和很短的音不查，等待模式不查），否则这一首从预备拍重新来一遍（没接 MIDI 键盘时没有评分，照旧直接接下一首）。不按播放时弹琴不会评分。</li>
     <li><b>等待模式</b>：光标停在每个音上，弹对了才往前走，适合刚开始练某一级的时候。</li>
   </ul>
   <h3>iPhone / iPad（横屏）</h3>

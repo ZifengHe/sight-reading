@@ -308,6 +308,23 @@ function closeTriad(ch, lo, hi, prev, center) {
   if (!best) { const r = rootNear(ch, center, lo - 4, hi); best = [r, r + 2, r + 4]; }
   return best;
 }
+// 和弦的三个音怎么排：离“本位”（主和弦原位）最近的那个转位；属七和弦省掉五音（根音、三音、七音）
+function chordVoice(ch, home) {
+  const pcs = (ch.q === '7' ? [ch.tones[0], ch.tones[1], ch.tones[3]] : ch.tones.slice(0, 3)).map((t) => t.pc);
+  const ts = []; for (let d = home[0] - 5; d <= home[2] + 5; d++) if (pcs.includes(mod(d, 7))) ts.push(d);
+  let best = null, bs = 1e9;
+  for (let i = 0; i + 2 < ts.length; i++) {
+    const v = [ts[i], ts[i + 1], ts[i + 2]];
+    if (v[2] - v[0] > 5) continue;
+    const s = Math.abs(v[0] - home[0]) + Math.abs(v[1] - home[1]) + Math.abs(v[2] - home[2]);
+    if (s < bs) { bs = s; best = v; }
+  }
+  return best || home.slice();
+}
+function chordName(ch) {
+  const key = ch.key, d = key.t4 + ch.root, a = key.sig[mod(d, 7)] + ch.tones[0].chrom;
+  return 'CDEFGAB'[mod(d, 7)] + (a > 0 ? '♯' : a < 0 ? '♭' : '') + ({ M: '', m: 'm', '7': '7', d: 'dim' }[ch.q] || '');
+}
 const mkNotes = (degs, ch) => [...new Set(degs)].sort((a, b) => a - b).map((d) => ({ deg: d, chrom: resolveChrom(d, ch) }));
 const NOTATABLE = new Set([96, 72, 48, 36, 24, 18, 12, 6]);
 function splitDur(len) { if (NOTATABLE.has(len)) return [len]; return [...splitDur(len / 2), ...splitDur(len / 2)]; }
@@ -406,6 +423,18 @@ function accSpan(pat, span, ts, reg, st) {
     case 'octaves': {
       const r = bassRoot(7); const f = r - 3 >= lo ? r - 3 : r + 4;
       beats.forEach((b, i) => { const x = i % 2 === 0 ? r : f; pushE(b, ts.beat, x + 7 <= hi + 1 ? [x, x + 7] : [x - 7, x]); });
+      break;
+    }
+    // 基础和弦级：三个音的柱式和弦，手基本不挪位置（I 原位，IV、V7 用最近的转位）
+    case 'chord': case 'chord2': case 'chordBeat': case 'chordBroken': case 'chordWaltz': {
+      const v = chordVoice(ch, st.home);
+      const n0 = out.length;
+      if (pat === 'chord') { let p = 0; for (const d of splitDur(L)) { pushE(p, d, v); p += d; } }
+      else if (pat === 'chord2') { let p = 0; for (const d of halves()) { pushE(p, d, v); p += d; } }
+      else if (pat === 'chordBeat') beats.forEach((b) => pushE(b, ts.beat, v));
+      else if (pat === 'chordBroken') beats.forEach((b, i) => pushE(b, ts.beat, [v[ts.n === 3 ? i % 3 : [0, 1, 2, 1][i % 4]]]));
+      else beats.forEach((b) => { const gi = (P + b) / ts.beat; pushE(b, ts.beat, (ts.n === 3 ? gi % 3 === 0 : gi % 2 === 0) ? [v[0]] : [v[1], v[2]]); });
+      if (out[n0]) out[n0].chordName = chordName(ch);
       break;
     }
     default: { const r = bassRoot(0); let p = 0; for (const d of splitDur(L)) { pushE(p, d, [r]); p += d; } }
@@ -509,7 +538,7 @@ function respell(d, a) {
   const d2 = d + Math.sign(a);
   return { d: d2, a: midi - midiOf(d2, 0), midi };
 }
-function levelOf(li) { return LEVELS[li + 1]; }   // 谱曲用的级别编号从“入门”= 0 算起；LEVELS[0] 是节奏级
+function levelOf(li) { return LEVELS[li + 2]; }   // 谱曲用的级别编号从“入门”= 0 算起；LEVELS[0] 是节奏级、LEVELS[1] 是基础和弦级
 function pickKeyFor(L, p, li) {
   const ws = L.keys.map((k) => {
     const f = Math.abs(KEY_DEFS[k][3]);
@@ -532,11 +561,11 @@ function pickPattern(L, tsName, avoid) {
   return wpickObj(o);
 }
 
-function genExercise(li, ei, seed, forceBars) {
-  seedRng(hash(seed, li * 101 + 7, ei * 37 + 3));
-  const L = levelOf(li);
-  const ov = (L.exercises && L.exercises[Math.floor(ei * L.exercises.length / EX_PER_LEVEL)]) || {};
-  const p = ei / (EX_PER_LEVEL - 1);
+function genExercise(li, ei, seed, forceBars, CL) {   // CL：基础和弦级传进来的配置（见 genChords）
+  seedRng(CL ? hash(seed, 9002, ei * 37 + 3) : hash(seed, li * 101 + 7, ei * 37 + 3));
+  const L = CL || levelOf(li);
+  const ov = CL ? CL.ov : (L.exercises && L.exercises[Math.floor(ei * L.exercises.length / EX_PER_LEVEL)]) || {};
+  const p = CL ? CL.p : ei / (EX_PER_LEVEL - 1);
   const keyName = ov.key || pickKeyFor(L, p, li);
   const key = makeKey(keyName);
   const tsName = ov.time || (ei === 0 && li > 0 ? L.times[0] : pickTimeFor(L, p, ei));
@@ -556,9 +585,14 @@ function genExercise(li, ei, seed, forceBars) {
   // 后半句把旋律交给左手（同样的和声，换一只手唱）
   const swapCons = !!L.swap && tex === 'both' && chance(L.swap);
   const dom = chance(0.5) ? 'V7' : 'V';
+  const prog = L.progs ? pick(L.progs).split(' ') : null;   // 基础和弦级：8 小节的和弦进行直接给定
   types.forEach((type, k) => {
     let syms, copy = [null, null, null, null];
-    if (type === 'ant') syms = PL === 4 ? ant.slice() : PL === 3 ? [ant[0], pick([ant[1], ant[2]]), ant[3]] : [ant[0], ant[3]];
+    if (prog) {
+      const a = prog.slice(0, 4), c = prog.slice(4);
+      if (type === 'ant') syms = PL === 4 ? a : PL === 3 ? [a[0], a[1], a[3]] : [a[0], a[3]];
+      else { syms = PL === 4 ? c : PL === 3 ? [c[0], c[2], c[3]] : [c[2], c[3]]; if (PL === 4) copy = [a[0] === c[0] ? 0 : null, a[1] === c[1] ? 1 : null, null, null]; }
+    } else if (type === 'ant') syms = PL === 4 ? ant.slice() : PL === 3 ? [ant[0], pick([ant[1], ant[2]]), ant[3]] : [ant[0], ant[3]];
     else if (type === 'cons') {
       syms = PL === 4 ? [ant[0], ant[1], dom, tonic] : PL === 3 ? [ant[0], dom, tonic] : [dom, tonic];
       if (!swapCons) copy = PL === 4 ? [0, 1, null, null] : PL === 3 ? [0, null, null] : copy;
@@ -651,7 +685,7 @@ function genExercise(li, ei, seed, forceBars) {
   });
 
   /* ---- 5. 分配声部 + 伴奏 ---- */
-  const st = { level: li, t4: key.t4 }, stR = { level: li, t4: key.t4 };
+  const st = { level: li, t4: key.t4, home: L.home }, stR = { level: li, t4: key.t4 };
   piece.bars.forEach((bar, bi) => {
     const ph = phraseInfo[bar.phrase];
     const isFinal = bi === piece.bars.length - 1;
@@ -672,7 +706,7 @@ function genExercise(li, ei, seed, forceBars) {
     } else {
       bar.rh = mel;
       bar.lh = [];
-      const pat = isFinal ? 'final' : ph.pattern;
+      const pat = isFinal ? (CL ? 'chord' : 'final') : ph.pattern;
       if (pat === 'bassLine') {
         let r = '';
         for (let b = 0; b < ts.len; b += ts.beat) r += (ts.comp ? (chance(0.45) ? '8 8 8 ' : 'qd ') : (chance(li >= 8 ? 0.5 : 0.3) ? '8 8 ' : 'q ')) ;
@@ -784,7 +818,7 @@ function genExercise(li, ei, seed, forceBars) {
     });
   });
   if (L.finger) {
-    for (const h of ['rh', 'lh']) {
+    for (const h of CL ? ['rh'] : ['rh', 'lh']) {
       const first = []; for (const b of piece.bars.slice(0, 2)) for (const e of b[h]) if (!e.rest) first.push(e);
       if (!first.length) continue;
       const ds = first.map((e) => e.notes[0].d), lo = Math.min(...ds), hi = Math.max(...ds);
@@ -806,7 +840,7 @@ function genExercise(li, ei, seed, forceBars) {
     est /= piece.bars.length;
     const budget = S.lineBudget || 1550;
     const per = 150 + 4 * est <= budget ? 4 : 150 + 3 * est <= budget ? 3 : 2;
-    if (per < 4) return genExercise(li, ei, seed, per * 2);
+    if (per < 4) return genExercise(li, ei, seed, per * 2, CL);
   }
 
   /* ---- 11. 速度与标题 ---- */
@@ -817,9 +851,9 @@ function genExercise(li, ei, seed, forceBars) {
   const nextBase = ONSET_RATE[li + 1] ?? ONSET_RATE[li] * 1.12;
   const target = lerp(ONSET_RATE[li], nextBase, clamp(p * 0.85 + (rnd() - 0.5) * 0.15, 0, 1));
   const bpm = clamp(target * 60 / Math.max(0.25, perQuarter), L.tempo[0] * 0.8, L.tempo[1]);
-  piece.bpm = Math.max(44, Math.round(bpm / 2) * 2);
+  piece.bpm = CL ? CL.bpm : Math.max(44, Math.round(bpm / 2) * 2);
   piece.title = ov.title || '';
-  piece.texName = tex === 'both' ? ({ whole: '长音', halfRoot: '根音五度', block2: '双音', block3: '柱式和弦', quarters: '四分低音', broken: '分解和弦', alberti: '阿尔贝蒂', alberti16: '十六分阿尔贝蒂', waltz: '圆舞曲', stride: '跨步低音', octaves: '八度', brokenOct: '分解八度', arp8: '琶音', arp16: '十六分琶音', triplet: '三连音琶音', bassLine: '复调低音' }[pattern] || '') : '';
+  piece.texName = tex === 'both' ? ({ whole: '长音', halfRoot: '根音五度', block2: '双音', block3: '柱式和弦', quarters: '四分低音', broken: '分解和弦', alberti: '阿尔贝蒂', alberti16: '十六分阿尔贝蒂', waltz: '圆舞曲', stride: '跨步低音', octaves: '八度', brokenOct: '分解八度', arp8: '琶音', arp16: '十六分琶音', triplet: '三连音琶音', bassLine: '复调低音', chord: '柱式和弦', chord2: '柱式和弦 · 一小节两次', chordBeat: '柱式和弦 · 每拍一次', chordBroken: '分解和弦', chordWaltz: '低音加和弦' }[pattern] || '') : '';
   piece.swapped = phraseInfo.some((p2) => p2.melHand === 'lh');
   delete piece.level;
   piece.bars.forEach((b) => { delete b.m; delete b.mel; b.spans.forEach((s) => { s.chSym = s.sym; delete s.ch; }); });
@@ -946,6 +980,62 @@ function genRhythm(ei, seed) {
   return piece;
 }
 
+/* ======================= 基础和弦级 =======================
+ * 左手弹三个音的柱式和弦、右手弹旋律。198 首分 16 个阶段：先只有 C 和弦，再加 G7、F，
+ * 然后换节奏（一小节两次、每拍一次）、换拍子、换调（G、F、a 小调…），最后是分解和弦和低音加和弦。
+ * 和弦名（C、F、G7…）写在谱表上方。 */
+LEVELS.splice(1, 0, { name: '基础和弦', en: 'Basic Chords', chords: true, desc: '左手弹和弦、右手弹旋律 · 从 C 和弦开始，加 G7、F，再到 G、F 大调和 a 小调 · 柱式和弦、分解和弦' });
+const CHD_PROG = { M: {
+  one: ['I I I I I I I I'],
+  dom: ['I I V7 I I V7 V7 I', 'I V7 I V7 I I V7 I', 'I V7 V7 I I V7 V7 I', 'I I V7 V7 I V7 V7 I'],
+  sub: ['I I IV I I IV IV I', 'I IV I I I IV I I', 'I IV IV I I I IV I'],
+  full: ['I IV V7 I I IV V7 I', 'I I IV V7 I IV V7 I', 'I IV I V7 I IV V7 I', 'I V7 I IV I IV V7 I', 'I IV V7 V7 I IV V7 I', 'I I IV I V7 V7 I I'],
+  ext: ['I vi IV V7 I vi V7 I', 'I vi ii V7 I ii V7 I', 'I IV ii V7 I vi V7 I', 'I ii V7 I vi IV V7 I', 'I vi IV V7 I IV V7 I'],
+}, m: {} };
+for (const [k, arr] of Object.entries(CHD_PROG.M)) CHD_PROG.m[k] = [...new Set(arr.map((s) => s.split(' ').map((x) => ({ I: 'i', IV: 'iv', V7: 'V7', vi: 'VI', ii: 'iv' }[x])).join(' ')))];
+const CHD_R4 = ['w', 'h h', 'q q h', 'h q q'], CHD_R4B = ['h h', 'q q h', 'h q q', 'q q q q', 'hd q'], CHD_R3 = ['hd', 'h q', 'q h', 'q q q'];
+const CHD_RB = { '4/4': CHD_R4B, '3/4': CHD_R3 };
+const CHD_STAGES = [
+  { t: 'C 和弦', keys: ['C'], times: ['4/4'], prog: ['one'], pats: ['chord'], rhy: { '4/4': CHD_R4 }, bpm: [60, 72] },
+  { t: 'C 和弦与 G7 和弦', keys: ['C'], times: ['4/4'], prog: ['dom'], pats: ['chord'], rhy: CHD_RB, bpm: [60, 76] },
+  { t: 'C 和弦与 F 和弦', keys: ['C'], times: ['4/4'], prog: ['sub'], pats: ['chord'], rhy: CHD_RB, bpm: [60, 76] },
+  { t: 'C、F、G7 三个和弦', keys: ['C'], times: ['4/4'], prog: ['full'], pats: ['chord'], rhy: CHD_RB, bpm: [63, 80] },
+  { t: '一小节弹两次和弦', keys: ['C'], times: ['4/4'], prog: ['full'], pats: ['chord2'], rhy: CHD_RB, bpm: [63, 80] },
+  { t: '三拍子', keys: ['C'], times: ['3/4'], prog: ['full'], pats: ['chord'], rhy: CHD_RB, bpm: [72, 92] },
+  { t: 'G 大调 · G、C、D7 和弦', keys: ['G'], times: ['4/4', '3/4'], prog: ['dom', 'full', 'full'], pats: ['chord', 'chord2'], rhy: CHD_RB, bpm: [63, 84] },
+  { t: 'F 大调 · F、降B、C7 和弦', keys: ['F'], times: ['4/4', '3/4'], prog: ['dom', 'full', 'full'], pats: ['chord', 'chord2'], rhy: CHD_RB, bpm: [63, 84] },
+  { t: 'a 小调 · Am、Dm、E7 和弦', keys: ['Am'], times: ['4/4', '3/4'], prog: ['dom', 'full', 'full'], pats: ['chord', 'chord2'], rhy: CHD_RB, bpm: [63, 84] },
+  { t: '右手加八分音符', keys: ['C', 'G', 'F'], times: ['4/4'], prog: ['full'], pats: ['chord', 'chord2'], tier: 2, wide: true, bpm: [60, 80] },
+  { t: '每拍弹一次和弦', keys: ['C', 'G', 'F', 'Am'], times: ['4/4', '3/4'], prog: ['full'], pats: ['chordBeat'], rhy: CHD_RB, wide: true, bpm: [66, 88] },
+  { t: '加入 Am、Dm 这类副三和弦', keys: ['C', 'G', 'F'], times: ['4/4', '3/4'], prog: ['ext'], pats: ['chord', 'chord2'], tier: 2, wide: true, bpm: [66, 88] },
+  { t: '一小节换两个和弦', keys: ['C', 'G', 'F', 'Am'], times: ['4/4'], prog: ['full'], pats: ['chord'], split: 0.6, tier: 2, wide: true, bpm: [63, 84] },
+  { t: 'D 大调、d 小调、e 小调', keys: ['D', 'Dm', 'Em'], times: ['4/4', '3/4'], prog: ['full'], pats: ['chord', 'chord2', 'chordBeat'], tier: 2, wide: true, bpm: [66, 88] },
+  { t: '分解和弦', keys: ['C', 'G', 'F', 'Am'], times: ['4/4', '3/4'], prog: ['full'], pats: ['chordBroken'], tier: 2, wide: true, bpm: [66, 92] },
+  { t: '综合', keys: ['C', 'G', 'F', 'D', 'Am', 'Dm', 'Em'], times: ['4/4', '3/4'], prog: ['full', 'ext'], pats: ['chordWaltz', 'chord', 'chord2', 'chordBeat', 'chordBroken', 'chordWaltz'], split: 0.25, tier: 3, wide: true, bpm: [76, 104] },
+];
+function genChords(ei, seed) {
+  seedRng(hash(seed, 9003, ei * 37 + 3));
+  const NS = CHD_STAGES.length;
+  const si = Math.min(NS - 1, Math.floor(ei * NS / EX_PER_LEVEL));
+  const first = Math.ceil(si * EX_PER_LEVEL / NS), nxt = Math.ceil((si + 1) * EX_PER_LEVEL / NS);
+  const q = (ei - first) / Math.max(1, nxt - first - 1);   // 这个阶段里走到哪了（0–1）
+  const St = CHD_STAGES[si], f0 = ei === first;
+  const keyName = f0 ? St.keys[0] : pick(St.keys), tsName = f0 ? St.times[0] : pick(St.times), pat = f0 ? St.pats[0] : pick(St.pats);
+  const key = makeKey(keyName);
+  // 左手“本位”：主和弦原位，根音在 A2–G3 之间；右手从它上方最近的主音起
+  const root = [14, 21, 28].map((b) => b + key.l).find((d) => d >= 19 && d <= 25);
+  const rhLo = [28, 35].map((b) => b + key.l).find((d) => d >= Math.max(28, root + 6));
+  const CL = {
+    keys: [keyName], newKeys: [], times: [tsName], tier: St.tier || 0, chordTier: 0, tempo: St.bpm,
+    rh: St.wide ? [rhLo - 1, rhLo + 7] : [rhLo, rhLo + 4], lh: [root - 3, root + 7], maxLeap: St.wide ? 4 : 2,
+    lhPat: { [pat]: 1 }, bars: 8, finger: true, split: St.split || 0,
+    progs: CHD_PROG[key.mode][f0 ? St.prog[0] : pick(St.prog)], home: [root - key.t4, root - key.t4 + 2, root - key.t4 + 4],
+    bpm: Math.round(lerp(St.bpm[0], St.bpm[1], q) / 2) * 2, p: q,
+    ov: { key: keyName, time: tsName, tex: 'both', rhythms: St.rhy && St.rhy[tsName], title: St.t },
+  };
+  return genExercise(0, ei, seed, undefined, CL);
+}
+
 /* ======================= 校验（测试用） ======================= */
 function validatePiece(pc) {
   const errs = [];
@@ -981,7 +1071,7 @@ function generateAll(seed) {
   LEVELS.forEach((L, li) => {
     S.levelStart.push(S.exs.length);
     for (let ei = 0; ei < EX_PER_LEVEL; ei++) {
-      const pc = L.rhythm ? genRhythm(ei, seed) : genExercise(li - 1, ei, seed);
+      const pc = L.rhythm ? genRhythm(ei, seed) : L.chords ? genChords(ei, seed) : genExercise(li - 2, ei, seed);
       pc.li = li;
       pc.gi = S.exs.length;
       S.exs.push(pc);
@@ -1015,7 +1105,7 @@ function buildTimeline() {
           if (n.tieStop) return;   // 连音线的后半：不重新发声（前半的时值已经延长）
           let vel = (melody ? 0.82 : 0.52) * (ni < e.notes.length - 1 && melody ? 0.8 : 1);
           if (e.art === 'a>') vel *= 1.22;
-          ev.push({ t0: e.t0, kind: 'note', midi: n.midi, dur0: (n.tieDur || e.dur) * k * (e.art === 'a.' ? 0.42 : 0.96), vel, hand: h, e, ex: ex.gi });
+          ev.push({ t0: e.t0, kind: 'note', midi: n.midi, dur0: (n.tieDur || e.dur) * k * (e.art === 'a.' ? 0.42 : 0.96), len0: (n.tieDur || e.dur) * k, beat0: 24 * k, vel, hand: h, e, ex: ex.gi });
         });
       }
       T = bar.t1;
@@ -1139,6 +1229,12 @@ function buildBarVF(ex, bar) {
     return { voices, beams, tuplets, notes };
   };
   const T = mk(bar.rh, (bar.clef && bar.clef.rh) || 'treble', 'rh'), B = mk(bar.lh, (bar.clef && bar.clef.lh) || 'bass', 'lh');
+  // 和弦名（基础和弦级）：写在同一拍的右手音符上方；右手那一拍没有音符就写在左手和弦上方
+  for (const e of bar.lh) {
+    if (!e.chordName || !e.sn) continue;
+    const r = bar.rh.find((o) => o.pos === e.pos && o.sn && !o.full && !(o.fgShow && o.fgShow.some(Boolean)));   // 那个音上要写指法数字时让开
+    (r || e).sn.addModifier(new VF.Annotation(e.chordName).setFont('Arial', 13, 'bold').setVerticalJustification(VF.Annotation.VerticalJustify.TOP), 0);
+  }
   const fmt = new VF.Formatter();
   fmt.joinVoices(T.voices); fmt.joinVoices(B.voices);
   const minW = fmt.preCalculateMinTotalWidth([...T.voices, ...B.voices]);
@@ -1250,7 +1346,10 @@ function lineGeom(ex, ln) {
     if (fgN('rh')) above += 4 + 11 * fgN('rh');
     if (fgN('lh')) below += 4 + 11 * fgN('lh');
   }
-  const gap = Math.min(150, 44 + Math.max(0, 30 - rhMin) * 5 + Math.max(0, lhMax - 26) * 5 + (dyn ? 16 : 0));
+  // 和弦名：写在右手音符上方，或者左手和弦上方（两行谱表之间）
+  const chd = ln.some((i) => ex.bars[i].lh.some((e) => e.chordName));
+  if (chd) above += 22;
+  const gap = Math.min(150, (chd ? 14 : 0) + 44 + Math.max(0, 30 - rhMin) * 5 + Math.max(0, lhMax - 26) * 5 + (dyn ? 16 : 0));
   const trebleY = above - 40, bassY = trebleY + 40 + gap;
   return { trebleY, bassY, H: above + 80 + gap + below };
 }
@@ -1258,7 +1357,7 @@ function renderExercise(ex, div, cw, pageH, nLines, li) {
   if (!ex.learn) fgSightApply(ex, S.settings.fing !== false);
   ex.bars.forEach((bar) => buildBarVF(ex, bar));
   const body = div.querySelector('.ex-body');
-  const minMW = li <= 3 ? 130 : 100;
+  const minMW = li <= 4 ? 130 : 100;
   const widths = ex.bars.map((b) => Math.max(minMW, b.vf.minW * clamp(1.5 - b.vf.minW / 900, 1.06, 1.45) + 26));
   const mods0 = modsWidth(ex, true), mods1 = modsWidth(ex, false);
   // 固定行数：每行小节数相同
@@ -1542,7 +1641,7 @@ function stopPlay(keepPos = true) {
   P.playing = false; clearInterval(P.timer); P.timer = null; P.countIn = null;
   if (toast.sticky) { clearTimeout(toast._t); toast._t = setTimeout(toastUnstick, 10000); }
   if (FOL.timer) { clearTimeout(FOL.timer); FOL.timer = null; }
-  AU.stopAll(); P.vq = []; clearHighlights();
+  AU.stopAll(); P.vq = []; clearHighlights(); MIDI.down.clear();
   updatePlayBtn(); placeIdleCursor();
 }
 function schedule() {
@@ -1742,7 +1841,7 @@ function frame() {
 }
 
 /* ======================= MIDI 输入、评分、跟随模式 ======================= */
-const MIDI = { connected: false, access: null, held: new Set(), bound: new WeakSet(), seen: new WeakSet(), lastOn: new Map() };
+const MIDI = { connected: false, access: null, held: new Set(), bound: new WeakSet(), seen: new WeakSet(), lastOn: new Map(), down: new Map() };
 // 所有 MIDI 输入口共用的处理函数。同一下按键可能送来不止一次（两种挂法各送一次、键盘有两个端口、
 // 有的 iOS 实现每次给不同的事件对象）：同一个事件对象只认一次，同一个键 20 毫秒内的重复“按下”也只认一次。
 function midiHandle(msg) {
@@ -1759,11 +1858,12 @@ function midiHandle(msg) {
 const SC = {}; // 每首练习的分数
 function resetScore(gi, fromT0 = -1) {
   if (LM.active) return learnResetScore(fromT0);
-  SC[gi] = { hit: 0, miss: 0, wrong: 0, exp: [], idx: 0 };
+  SC[gi] = { hit: 0, miss: 0, wrong: 0, short: 0, exp: [], idx: 0 };
+  MIDI.down.clear();
   const ex = S.exs[gi];
-  ex.bars.forEach((b) => ['rh', 'lh'].forEach((h) => b[h].forEach((e) => { if (e.el) e.el.classList.remove('hit', 'miss', 'expect'); e.hitN = 0; })));
+  ex.bars.forEach((b) => ['rh', 'lh'].forEach((h) => b[h].forEach((e) => { if (e.el) e.el.classList.remove('hit', 'miss', 'expect', 'early'); e.hitN = 0; })));
   if (!MIDI.connected) return;
-  SC[gi].exp = S.ev.filter((e) => e.kind === 'note' && e.ex === gi && e.t0 >= fromT0 - 1e-6 && practiceHand(e.hand)).map((e) => ({ t0: e.t0, midi: e.midi, e: e.e, hit: false }));
+  SC[gi].exp = S.ev.filter((e) => e.kind === 'note' && e.ex === gi && e.t0 >= fromT0 - 1e-6 && practiceHand(e.hand)).map((e) => ({ t0: e.t0, midi: e.midi, e: e.e, hit: false, len0: e.len0, beat0: e.beat0, stacc: e.e.art === 'a.' }));
   const el = document.getElementById('sc' + gi); if (el) el.textContent = '';
   hud();
 }
@@ -1792,7 +1892,7 @@ function hud() {
   if (!MIDI.connected) { el.innerHTML = `<span>${LM.hud}</span>`; el.classList.add('on'); return; }   // 学曲子模式、没连 MIDI：只显示练习进度
   if (HUD.note && performance.now() - HUD.noteT < 1500) parts.push('🎹 ' + HUD.note); else parts.push('🎹');
   const sc = SC[scKey()];
-  if (P.playing && sc && sc.exp.length) parts.push(`✓${sc.hit} ✗${sc.miss} 错${sc.wrong}`);
+  if (P.playing && sc && sc.exp.length) parts.push(`✓${sc.hit} ✗${sc.miss} 错${sc.wrong}` + (sc.short ? ` 抬早${sc.short}` : ''));
   else if (!P.playing) parts.push('按 ▶ 播放后跟着弹');
   if (LM.active && LM.hud) parts.push(LM.hud);
   else if (HUD.last) parts.push(HUD.last);
@@ -1819,12 +1919,29 @@ function onNoteOn(m, vel) {
   }
   if (found) {
     found.hit = true; sc.hit++; toastUnstick();
+    // 记下这个键最早什么时候可以抬起来（抬早了算错，见 onNoteOff）
+    if (found.len0 && !found.stacc && !LM.active) {
+      const f = factor(), need = found.len0 - Math.min(HOLD_SLACK * found.len0, HOLD_SLACK_BEATS * found.beat0);
+      if (found.len0 / f >= HOLD_MIN_SEC) MIDI.down.set(m, { sc, x: found, until: AU.ctx.currentTime + (found.t0 + need - t) / f });
+    }
     found.e.hitN = (found.e.hitN || 0) + 1;
-    if (found.e.el && found.e.hitN >= found.e.notes.length) { found.e.el.classList.remove('miss'); found.e.el.classList.add('hit'); }
+    if (found.e.el && found.e.hitN >= found.e.notes.length) { found.e.el.classList.remove('miss', 'early'); found.e.el.classList.add('hit'); }
   } else { sc.wrong++; const bs = barStat(sc, locateBar(t)); if (bs) bs.wrong++; }
   updateLiveScore();
 }
-function onNoteOff(m) { keyHl(m, false, 'user'); }
+// 时值没弹够就抬手（例如二分音符弹成四分音符）也算错：从谱上的起拍点算起，至少要按到
+// “时值 −（时值的 35% 和 0.42 拍里较小的那个）”。跳音、不到 0.3 秒的短音不查；等待模式没有固定速度，也不查。
+const HOLD_SLACK = 0.35, HOLD_SLACK_BEATS = 0.42, HOLD_MIN_SEC = 0.3;
+function onNoteOff(m) {
+  keyHl(m, false, 'user');
+  const h = MIDI.down.get(m); if (!h) return;
+  MIDI.down.delete(m);
+  if (!P.playing || P.mode !== 'play' || !AU.ctx || h.sc !== SC[scKey()]) return;
+  if (AU.ctx.currentTime >= h.until) return;
+  h.sc.short++; h.x.short = true;
+  const el = h.x.e.el; if (el) { el.classList.remove('hit'); el.classList.add('early'); }
+  updateLiveScore();
+}
 function updateLiveScore() {
   const sc = SC[scKey()]; if (!sc) return;
   hud();
@@ -1835,8 +1952,8 @@ function exPct(gi) {
   if (LM.active || !MIDI.connected || !sc || !sc.exp.length) return null;
   return sc.hit >= sc.exp.length ? 100 : Math.min(99, Math.round((100 * sc.hit) / sc.exp.length));   // 差一个音也不显示成 100%
 }
-// 过关：每个该弹的音都弹对，而且一个错键都没有
-function exPass(gi) { return exPct(gi) >= PASS_PCT && SC[gi].wrong === 0; }
+// 过关：每个该弹的音都弹对，一个错键都没有，也没有哪个音抬早
+function exPass(gi) { return exPct(gi) >= PASS_PCT && SC[gi].wrong === 0 && !SC[gi].short; }
 function showScore(gi, again) {
   if (LM.active) return;
   const sc = SC[gi]; if (!sc || !MIDI.connected) return;
@@ -1844,11 +1961,12 @@ function showScore(gi, again) {
   const pct = sc.hit >= tot ? 100 : Math.min(99, Math.round((100 * sc.hit) / tot));
   if (sc.hit + sc.miss === 0) return;
   const el = document.getElementById('sc' + gi);
-  if (el) el.textContent = `正确率 ${pct}%  错音 ${sc.wrong}`;
+  const sh = sc.short || 0;
+  if (el) el.textContent = `正确率 ${pct}%  错音 ${sc.wrong}` + (sh ? `  抬早 ${sh}` : '');
   const ex = S.exs[gi];
   const name = ex ? `${LEVELS[ex.li].name} 练习 ${ex.ei + 1}` : '上一首';
   HUD.last = `${name}：${pct}%`;
-  toast(`${name}：正确率 ${pct}%（弹对 ${sc.hit}/${tot}，错音 ${sc.wrong}）` + (again ? (pct < PASS_PCT ? `，没到 ${PASS_PCT}%` : `，有 ${sc.wrong} 个错键`) + '，再弹一遍' : ''), true);
+  toast(`${name}：正确率 ${pct}%（弹对 ${sc.hit}/${tot}，错音 ${sc.wrong}${sh ? `，抬早 ${sh}` : ''}）` + (again ? (pct < PASS_PCT ? `，没到 ${PASS_PCT}%` : sc.wrong ? `，有 ${sc.wrong} 个错键` : `，有 ${sh} 个音没弹够时值就抬手了`) + '，再弹一遍' : ''), true);
   if (!P.playing) toast._t = setTimeout(toastUnstick, 10000);
   hud();
 }
@@ -1987,6 +2105,7 @@ function updateStatus(bar) {
   if (ex.learn) { $('status').innerHTML = `<b>${escHtml(ex.title)}</b> <span class="long">第 </span>${bar.num}/${ex.nBarsTotal}<span class="long"> 小节</span>`; updateSpeedLabel(); return; }
   const L = LEVELS[ex.li];
   $('status').innerHTML = `<b>${L.name}</b> <span class="long">练习 </span>${ex.ei + 1}/${EX_PER_LEVEL} · <span class="long">第 </span>${bar.bi + 1}/${ex.bars.length}<span class="long"> 小节</span>`;
+  levelPosSave(ex);
   if ($('selLevel').value !== String(ex.li)) $('selLevel').value = String(ex.li);
   if ($('selEx').value !== String(ex.ei)) $('selEx').value = String(ex.ei);
   updateSpeedLabel();
@@ -2001,7 +2120,34 @@ function seek(exI, barI, scroll = true) {
   saveSettings();
   if (was) startPlay();
 }
-function saveSettings() { try { localStorage.setItem('sr.settings', JSON.stringify(S.settings)); if (!LM.active) localStorage.setItem('sr.lastLevel2', String(S.exs[S.cur.ex]?.li ?? 0)); } catch (e) { } }
+// 每一级各自记住上次练到第几首（按级别名字记，级别顺序变了也不乱）；换级别、重新打开时回到那一首。
+// 弹过关自动进下一首时，记下的就是“下一首”，也就是上次完成的那首的后面一首。
+const LPOS = { data: null, last: null };
+function levelPosAll() { if (!LPOS.data) { try { LPOS.data = JSON.parse(localStorage.getItem('sr.levelPos') || '{}') || {}; } catch (e) { LPOS.data = {}; } } return LPOS.data; }
+function levelPosGet(li) { const v = levelPosAll()[LEVELS[li].name]; return Number.isFinite(v) ? clamp(v | 0, 0, EX_PER_LEVEL - 1) : 0; }
+function levelPosSave(ex) {
+  const d = levelPosAll(), name = LEVELS[ex.li].name, prev = LPOS.last;
+  LPOS.last = ex.li;
+  // 连着弹、从上一级最后一首接到这一级第一首：不把这一级原来记的位置冲掉
+  if (P.playing && ex.ei === 0 && prev !== null && prev !== ex.li && d[name] > 0) LPOS.skip = ex.li;
+  if (LPOS.skip === ex.li && ex.ei === 0 && P.playing) return;
+  LPOS.skip = null;
+  if (d[name] === ex.ei) return;
+  d[name] = ex.ei;
+  try { localStorage.setItem('sr.levelPos', JSON.stringify(d)); } catch (e) { }
+}
+// 上次停在哪一级。级别前面先后加过“节奏”“基础和弦”两级，旧版记下的编号要往后挪
+function lastLevel() {
+  try {
+    const v3 = localStorage.getItem('sr.lastLevel3'), v2 = localStorage.getItem('sr.lastLevel2'), v1 = localStorage.getItem('sr.lastLevel');
+    let v = 0;
+    if (v3 !== null) v = parseInt(v3, 10) || 0;
+    else if (v2 !== null) { v = parseInt(v2, 10) || 0; if (v >= 1) v++; }
+    else if (v1 !== null) v = (parseInt(v1, 10) || 0) + 2;
+    return clamp(v, 0, LEVELS.length - 1);
+  } catch (e) { return 0; }
+}
+function saveSettings() { try { localStorage.setItem('sr.settings', JSON.stringify(S.settings)); if (!LM.active) localStorage.setItem('sr.lastLevel3', String(S.exs[S.cur.ex]?.li ?? 0)); } catch (e) { } }
 function loadSettings() {
   // 矮屏（手机横屏）默认不显示屏幕键盘，把高度留给谱面
   S.settings.kbd = Math.min(window.innerWidth, window.innerHeight) >= 520;
@@ -2031,7 +2177,7 @@ async function regenerate(seed, keepLevel) {
   $('loading').classList.remove('show');
   $('seedTxt').textContent = `谱号 #${seed}`;
   try { history.replaceState(null, '', '#' + seed); } catch (e) { }
-  S.cur = { ex: S.levelStart[lvl], bar: 0 };
+  S.cur = { ex: S.levelStart[lvl] + levelPosGet(lvl), bar: 0 };
   cursor.lastSys = -1;
   placeIdleCursor();
   flipTo(S.cur.ex);
@@ -2039,7 +2185,7 @@ async function regenerate(seed, keepLevel) {
 function initUI() {
   const sel = $('selLevel');
   LEVELS.forEach((L, i) => { const o = document.createElement('option'); o.value = i; o.textContent = L.name; sel.appendChild(o); });
-  sel.onchange = () => seek(S.levelStart[+sel.value], 0);
+  sel.onchange = () => seek(S.levelStart[+sel.value] + levelPosGet(+sel.value), 0);
   const selEx = $('selEx');
   for (let i = 0; i < EX_PER_LEVEL; i++) { const o = document.createElement('option'); o.value = i; o.textContent = `${i + 1}/${EX_PER_LEVEL}`; selEx.appendChild(o); }
   selEx.onchange = () => { seek(S.levelStart[+sel.value] + +selEx.value, 0); selEx.blur(); };
@@ -2168,13 +2314,12 @@ async function main() {
   applySettingsToUI();
   const h = parseInt((location.hash || '').slice(1), 10);
   const seed = Number.isFinite(h) && h > 0 ? h : Math.floor(Math.random() * 900000) + 100000;
-  let lvl = 0; try { const v2 = localStorage.getItem('sr.lastLevel2'), v1 = localStorage.getItem('sr.lastLevel');   // 旧版没有节奏级，记下的编号要加 1
-    lvl = clamp(v2 !== null ? parseInt(v2, 10) || 0 : v1 !== null ? (parseInt(v1, 10) || 0) + 1 : 0, 0, LEVELS.length - 1); } catch (e) { }
+  const lvl = lastLevel();
   await regenerate(seed, lvl);
   await learnRestore(initHash);
   requestAnimationFrame(frame);
   // 通过歌曲链接打开时直接看谱，不弹使用说明
   try { if (!localStorage.getItem('sr.seenHelp') && !isSongLink(initHash)) { $('help').classList.add('show'); localStorage.setItem('sr.seenHelp', '1'); } } catch (e) { }
 }
-window.__SR = { planGo, planStepLabel, planSteps, unrollOrder, pop909ToPiece, pop909clToPiece, pop909Load, get POP909() { return POP909; }, get LM() { return LM; }, get SCL() { return SC.L; }, learnPages, parseMusicXML, parseMidi, midiToPiece, unzipMusicXML, inflateJS, learnEnter, learnExit, buildTimeline, renderAll, ensureRendered, AU, MIDI, onNoteOn, FOL, SC, posT0, setSpeed, S, P, genExercise, genRhythm, validatePiece, LEVELS, EX_PER_LEVEL, generateAll, seek, startPlay, stopPlay, buildBarVF, modsWidth };
+window.__SR = { genChords, chordVoice, levelPosGet, onNoteOff, planGo, planStepLabel, planSteps, unrollOrder, pop909ToPiece, pop909clToPiece, pop909Load, get POP909() { return POP909; }, get LM() { return LM; }, get SCL() { return SC.L; }, learnPages, parseMusicXML, parseMidi, midiToPiece, unzipMusicXML, inflateJS, learnEnter, learnExit, buildTimeline, renderAll, ensureRendered, AU, MIDI, onNoteOn, FOL, SC, posT0, setSpeed, S, P, genExercise, genRhythm, validatePiece, LEVELS, EX_PER_LEVEL, generateAll, seek, startPlay, stopPlay, buildBarVF, modsWidth };
 window.addEventListener('DOMContentLoaded', main);

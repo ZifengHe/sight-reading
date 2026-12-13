@@ -1578,7 +1578,7 @@ async function learnExit() {
   S.settings.follow = false; const cf = $('cFollow'); if (cf) cf.checked = false;
   updateHandDim(); saveSettings();
   $('learnPanel').hidden = true;
-  let lvl = 0; try { lvl = clamp(parseInt(localStorage.getItem('sr.lastLevel') || '0', 10) || 0, 0, LEVELS.length - 1); } catch (e) { }
+  const lvl = lastLevel();
   await regenerate(S.seed, lvl);
   hud();
 }
