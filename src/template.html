@@ -61,6 +61,9 @@ body.dim-lh .vf-hlh,body.dim-rh .vf-hrh{opacity:.28}
 .lpop small{color:#9aa0ab}
 .lov{position:absolute;top:0;bottom:0;pointer-events:none;mix-blend-mode:multiply;border-radius:3px}
 .learning #lLevelBox,.learning #lExBox,.learning #lFingBox,.learning #bNew{display:none!important}
+body:not(.learning) #bBack{display:none!important}
+.learning .spdbox>.long,.learning #bRec .long,.learning #bHelp .long{display:none}
+#top #bBack{background:#2f6fe4;border-color:#2f6fe4;color:#fff}
 .lpicking .system{cursor:crosshair}
 .lpicking #wrap{box-shadow:inset 0 0 0 3px rgba(224,122,31,.6)}
 #seedTxt{color:#9aa0ab}
@@ -159,6 +162,7 @@ body.nomidi .midi{display:none!important}
   #learnPanel .row{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px 8px;font-size:14px;padding:10px}
   #learnPanel label{display:flex;flex-wrap:wrap}
   #bLearn{grid-column:span 2}
+  #bBack{grid-column:span 2;font-size:12px;padding:4px 2px!important}
   .ex-head{padding:3px 2px 0}
   .ex-no{font-size:13px}
   .tag{font-size:11px;padding:0 6px}
@@ -193,6 +197,7 @@ body.nomidi .midi{display:none!important}
     <button id="bPlay">▶ 播放</button>
     <button id="bPrev" title="上一首（←）">⏮</button>
     <button id="bNext" title="下一首（→）">⏭</button>
+    <button id="bBack" title="退出学曲子，回到分级练习">↩<span class="long"> 分级练习</span><span class="short">分级</span></button>
     <label id="lLevelBox"><span class="long">级别</span> <select id="selLevel"></select></label>
     <label id="lExBox"><span class="long">练习</span> <select id="selEx" title="从这一级的第几首开始"></select></label>
     <label class="spdbox"><span class="long">速度</span> <button id="spdDn" class="short" title="减慢">−</button><input id="spd" type="range" min="30" max="150" step="5" value="100"><button id="spdUp" class="short" title="加快">＋</button><span id="spdTxt">100%</span></label>
@@ -232,7 +237,7 @@ body.nomidi .midi{display:none!important}
       <label>我的曲子 <select id="lPiece"></select></label>
       <button id="lOpen">打开</button>
       <button id="lDel">🗑 删除</button>
-      <button id="lExit" class="lneed">↩ 回到视奏练习</button>
+      <button id="lExit">↩ 回到分级练习</button>
       <button id="lLink" class="lneed">🔗 这首曲子的链接</button>
       <textarea id="lLinkBox" hidden readonly rows="2"></textarea>
       <div id="lLinkNote" class="lnote" hidden></div>
@@ -308,6 +313,7 @@ body.nomidi .midi{display:none!important}
   </ul>
   <h3>学曲子（📖 按钮）</h3>
   <ul>
+    <li><b>回到分级练习</b>：学曲子时顶栏（手机上是左边栏）会出现蓝色的“↩ 分级练习”按钮，点它就回到原来的级别和上次练到的那一首。</li>
     <li><b>载入曲谱</b>：点“📖 学曲子 → 📂 载入曲谱文件”，选 MusicXML（.musicxml / .xml / .mxl）或 MIDI（.mid）文件。MuseScore 等打谱软件都能导出 MusicXML。曲谱只存在这台设备上。</li>
     <li><b>学习计划（默认，推荐）</b>：App 把曲子切成每段 4 小节（约一句），按顺序安排好每一步，你只管按 ▶ 弹。每段：没学过的手先单手练（先听一遍示范 → 等待模式自己认音 → 70% 跟着示范弹 → 原速自己弹、只有节拍器），另一只手不出声、谱上画成浅色；再双手（等待模式 → 60% → 80% → 原速）；和前面学过的小节一样的手不再单独练。从第二段起每段和上一段连起来；每 4 段连成一大段；最后整首。每步连续弹对 2 遍（原速 3 遍）自动进入下一步。等待模式需要 MIDI 键盘：你弹对了光标才往前走；没连 MIDI 时这一步改成 50% 慢速。手动调慢速度或换手，那一遍不计。练法里还可以选“上一步”“跳过这步”“从第 1 步重来”。</li>
     <li><b>指法提示</b>：谱上的蓝色数字是手指（1 拇指 … 5 小指），右手写在上方、左手写在下方。只在需要的地方标：每段的第一个音，以及手要离开原位的地方（穿指、扩指、挪手）；没标的音按相邻手指顺着弹。原谱（MusicXML）自带指法时用原谱的，其余是 App 自动算的——能弹、但不一定是最顺手的，可以按自己的手改。不想看可以在面板里关掉“指法提示”。</li>

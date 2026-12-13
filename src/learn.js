@@ -1766,7 +1766,8 @@ function learnInitUI() {
     if (LM.id === id) { LM.id = null; await learnExit(); }
     learnUpdatePanel();
   };
-  $('lExit').onclick = () => learnExit();
+  $('lExit').onclick = () => { panel.hidden = true; if (LM.active) learnExit(); };
+  $('bBack').onclick = () => { panel.hidden = true; if (LM.active) learnExit(); };
   $('lLink').onclick = async () => {
     const r = await learnMakeLink(); if (!r) return;
     LM._linkFor = LM.id;
