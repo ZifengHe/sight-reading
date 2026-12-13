@@ -1921,17 +1921,17 @@ function onNoteOn(m, vel) {
     found.hit = true; sc.hit++; toastUnstick();
     // 记下这个键最早什么时候可以抬起来（抬早了算错，见 onNoteOff）
     if (found.len0 && !found.stacc && !LM.active) {
-      const f = factor(), need = found.len0 - Math.min(HOLD_SLACK * found.len0, HOLD_SLACK_BEATS * found.beat0);
-      if (found.len0 / f >= HOLD_MIN_SEC) MIDI.down.set(m, { sc, x: found, until: AU.ctx.currentTime + (found.t0 + need - t) / f });
+      const f = factor(), need = HOLD_FRAC * found.len0;
+      if (found.len0 > found.beat0 * 1.01) MIDI.down.set(m, { sc, x: found, until: AU.ctx.currentTime + (found.t0 + need - t) / f });
     }
     found.e.hitN = (found.e.hitN || 0) + 1;
     if (found.e.el && found.e.hitN >= found.e.notes.length) { found.e.el.classList.remove('miss', 'early'); found.e.el.classList.add('hit'); }
   } else { sc.wrong++; const bs = barStat(sc, locateBar(t)); if (bs) bs.wrong++; }
   updateLiveScore();
 }
-// 时值没弹够就抬手（例如二分音符弹成四分音符）也算错：从谱上的起拍点算起，至少要按到
-// “时值 −（时值的 35% 和 0.42 拍里较小的那个）”。跳音、不到 0.3 秒的短音不查；等待模式没有固定速度，也不查。
-const HOLD_SLACK = 0.35, HOLD_SLACK_BEATS = 0.42, HOLD_MIN_SEC = 0.3;
+// 时值没弹够就抬手（例如二分音符弹成四分音符）也算错。判得宽：只查比一拍（四分音符）长的音，
+// 从谱上的起拍点算起按够时值的 60% 就算对；四分音符和更短的音、跳音不查；等待模式没有固定速度，也不查。
+const HOLD_FRAC = 0.6;
 function onNoteOff(m) {
   keyHl(m, false, 'user');
   const h = MIDI.down.get(m); if (!h) return;
