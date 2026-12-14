@@ -1644,33 +1644,14 @@ async function deflateRawBytes(u8) {
   try { return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); } catch (e) { return null; }
 }
 function isSongLink(h) { return /^#?(pop|z|s|e)=/.test(h || ''); }
-// 加密存放的曲谱：仓库里只有密文（scores/编号.bin），密钥只在链接的 # 后面（不会发给服务器）
-async function fetchEncryptedScore(id, k) {
-  if (!/^[0-9a-f]{8,32}$/.test(id)) throw new Error('链接不完整');
-  if (!(window.crypto && crypto.subtle)) throw new Error('这个浏览器不支持解密');
-  let r = null;
-  for (const u of [new URL(`scores/${id}.bin`, location.href).href, `https://zifenghe.github.io/sight-reading/scores/${id}.bin`]) {
-    try { r = await fetch(u); if (r.ok) break; } catch (e) { r = null; }
-  }
-  if (!r || !r.ok) throw new Error('找不到曲谱' + (r ? '（HTTP ' + r.status + '）' : '（取不到文件）'));
-  const buf = new Uint8Array(await r.arrayBuffer());
-  const key = await crypto.subtle.importKey('raw', b64urlToBytes(k), 'AES-GCM', false, ['decrypt']);
-  let pt;
-  try { pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.subarray(0, 12) }, key, buf.subarray(12))); }
-  catch (e) { throw new Error('密钥不对，链接可能复制不完整'); }
-  return inflateRaw(pt);
-}
 async function learnFromLink(h) {
   const q = new URLSearchParams((h || '').replace(/^#/, ''));
   $('loading').classList.add('show');
   try {
     let r;
     if (q.has('pop')) throw new Error('POP909 曲库已经移除');
-    if (q.has('e')) {
-      r = await learnLoadBytes(await fetchEncryptedScore(q.get('e'), q.get('k') || ''), 'score');
-      const list = pieceList(); const ent = list.find((p) => p.id === r.id);
-      if (ent) { ent.link = `#e=${q.get('e')}&k=${q.get('k')}`; lsSet('sr.pieces', list); }
-    } else {
+    if (q.has('e')) throw new Error('不再用加密链接了：点“📖 学曲子”里的《铁血丹心》按钮就能打开');
+    {
       const raw = q.has('z') ? await inflateRaw(b64urlToBytes(q.get('z'))) : b64urlToBytes(q.get('s'));
       r = await learnLoadBytes(raw, q.get('n') || 'score', q.get('n') || '');
     }
@@ -1684,7 +1665,6 @@ async function learnMakeLink() {
   if (!LM.id) return null;
   const base = location.origin + location.pathname;
   const ent = pieceList().find((p) => p.id === LM.id);
-  if (ent && ent.link) return { url: base + ent.link, private: true, short: true };
   const rec = await IDB.get('piece:' + LM.id); if (!rec) return null;
   const u8 = rec.kind === 'xml' ? new TextEncoder().encode(rec.data) : rec.data;
   const z = await deflateRawBytes(u8);
@@ -1692,16 +1672,11 @@ async function learnMakeLink() {
   return { url: z ? `${base}#z=${bytesToB64url(z)}&n=${nm}` : `${base}#s=${bytesToB64url(u8)}&n=${nm}`, private: true };
 }
 
-/* ---------------- 内置曲目：只有《铁血丹心》 ----------------
- * 仓库里只有密文，密钥不在页面里：第一次在一台设备上打开要用带密钥的链接（或把链接粘贴进来），之后就留在这台设备上 */
-async function builtinOpen(eid) {
-  const ent = pieceList().find((p) => p.link && p.link.startsWith(`#e=${eid}&`));
-  if (ent && (await IDB.get('piece:' + ent.id))) { await learnEnter(ent.id); return; }
-  const t = prompt('第一次在这台设备上打开这首曲子：请把它的链接粘贴到这里（链接里带着解密用的密钥）');
-  if (!t) return;
-  const m = /#(e=[0-9a-f]+&k=[\w-]+)/.exec(t.trim());
-  if (!m || !m[1].startsWith(`e=${eid}&`)) { toast('这不是这首曲子的链接'); return; }
-  await learnFromLink('#' + m[1]);
+/* ---------------- 内置曲目：只有《铁血丹心》（谱子打包在页面里，见 src/songs.js） ---------------- */
+async function builtinOpen(key) {
+  if (!SONGS[key]) return;
+  const r = await learnLoadBytes(await inflateRaw(b64urlToBytes(SONGS[key])), 'score');
+  await learnEnter(r.id);
 }
 // 用户只练《铁血丹心》（2026-12）：把这台设备上存的其他曲子清掉，只做一次；练习记录不删
 async function learnPurgeOthers() {
@@ -1757,8 +1732,9 @@ function learnInitUI() {
   };
   $('lPiece').onchange = async (e) => { if (e.target.value) await learnEnter(e.target.value); };
   $('lPop').onclick = async (e) => {
-    const btn = e.target.closest('button[data-e]'); if (!btn) return;
-    try { await builtinOpen(btn.dataset.e); } catch (er) { toast('打不开：' + er.message); console.error(er); }
+    const btn = e.target.closest('button[data-song]'); if (!btn) return;
+    try { $('loading').classList.add('show'); await builtinOpen(btn.dataset.song); } catch (er) { toast('打不开：' + er.message); console.error(er); }
+    finally { $('loading').classList.remove('show'); }
   };
   $('lOpen').onclick = async () => { const id = $('lPiece').value; if (id) await learnEnter(id); };
   $('lDel').onclick = async () => {
@@ -1778,7 +1754,7 @@ function learnInitUI() {
     const box = $('lLinkBox'); box.hidden = false; box.value = r.url; box.select();
     let copied = false; try { await navigator.clipboard.writeText(r.url); copied = true; } catch (e) { }
     $('lLinkNote').hidden = false;
-    $('lLinkNote').textContent = (copied ? '链接已复制。' : '请长按上面的链接全选复制。') + (!r.private ? '这是曲库里的歌，链接里只有编号。' : r.short ? '链接里有解密密钥，只发给自己，不要转发。' : '这条链接里含有整份谱子（没有上传到任何地方），所以比较长，只发给自己。想要短链接，把曲谱文件交给 Claude 加密上传。') + '在 iPhone 上用 MIDIWeb Browser 打开这条链接，就会直接进入这首曲子。';
+    $('lLinkNote').textContent = (copied ? '链接已复制。' : '请长按上面的链接全选复制。') + '整份曲谱压缩在链接里（不上传到任何地方），只发给自己。';
   };
   const rangeChanged = () => {
     const D = LM.data, n = LM.bars.length;

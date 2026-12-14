@@ -262,8 +262,8 @@ body.nomidi .midi{display:none!important}
       <div id="lLog" class="lnote lneed"></div>
       <button id="lClear" class="lneed">清除这首的记录</button>
       <span class="lbreak"></span>
-      <div class="lnote"><b>🎵 铁血丹心</b>：先练过渡版（左手和原谱一样，右手只弹主旋律的单音），再练原谱。第一次在一台设备上打开要用带密钥的链接，之后点这里就行。</div>
-      <div id="lPop" class="lpop"><button data-e="ad4373580688f045">铁血丹心<small> · 过渡版（右手单音）</small></button><button data-e="4bc2d13ef18c633f">铁血丹心<small> · 原谱</small></button></div>
+      <div class="lnote"><b>🎵 铁血丹心</b>：点一下就打开。先练过渡版（左手和原谱一样，右手只弹主旋律的单音），再练原谱。</div>
+      <div id="lPop" class="lpop"><button data-song="mid">铁血丹心<small> · 过渡版（右手单音）</small></button><button data-song="full">铁血丹心<small> · 原谱</small></button></div>
     </div>
   </div>
 </header>
@@ -320,7 +320,7 @@ body.nomidi .midi{display:none!important}
     <li><b>从后往前</b>：先练范围的最后一两小节，过关后自动往前加一段，越往后越熟，每次都完整弹到结尾。</li>
     <li><b>判断“弹对”</b>：连上 MIDI 键盘时自动判断（60 个音以内：没有漏音、错音不超过 1 个；更长的段落每 60 个音允许错 1 个）；没有 MIDI 时，自己觉得弹对了就点“✓ 这遍弹对了”。</li>
     <li><b>易错小节</b>：每遍的对错按小节累计，越常错的小节底色越红，下次先练那几小节。“我弹”选右手或左手就是分手练习，另一只手由电脑弹。</li>
-    <li><b>每首曲子一个链接</b>：打开一首曲子后点“🔗 这首曲子的链接”，把链接发给自己（微信、iMessage 都行），在 iPhone 上用 MIDIWeb Browser 打开就直接进入这首曲子，不用再传文件。自己的曲谱交给 Claude 加密上传后是短链接（密钥只在链接里），否则整份压缩在链接里，链接较长。只发给自己。</li>
+    <li><b>铁血丹心</b>：点“📖 学曲子”里的“过渡版”或“原谱”按钮直接打开，谱子就在页面里，不用链接。自己载入的曲子可以点“🔗 这首曲子的链接”生成一个链接发到别的设备上（整份谱压缩在链接里，只发给自己）。</li>
     <li>有反复记号的曲子（包括 D.C.、D.S.、Fine、Coda）会按演奏顺序展开，小节号按展开后的顺序编。</li>
   </ul>
   <h3>快捷键</h3>
@@ -2663,6 +2663,9 @@ async function main() {
 window.__SR = { genChords, chordVoice, levelPosGet, onNoteOff, planGo, planStepLabel, planSteps, unrollOrder, pop909ToPiece, pop909clToPiece, get LM() { return LM; }, get SCL() { return SC.L; }, learnPages, parseMusicXML, parseMidi, midiToPiece, unzipMusicXML, inflateJS, learnEnter, learnExit, buildTimeline, renderAll, ensureRendered, AU, MIDI, onNoteOn, FOL, SC, posT0, setSpeed, S, P, genExercise, genRhythm, validatePiece, LEVELS, EX_PER_LEVEL, generateAll, seek, startPlay, stopPlay, buildBarVF, modsWidth };
 window.addEventListener('DOMContentLoaded', main);
 
+// 内置曲谱（deflate-raw + base64url，tools/make_songs.py 生成）
+const SONGS = {"mid": "7V3Nc-NIFb_zVxjdHUWS7TiUrC07dlxU7bIparYKjordGYuxLSPJyeYGtSxMiqU4AFWwe4ApLhQFVcAemN0dZv-ZJJM5zb9Ay3IS23H0YX10y_pdEsuW5devX_f7-L1-T33v49GwdEos2zDHDUHa2RVKZNwz-8b4aUP46MlhuS68p31H_W77w4MnPz7qlOyeaZHyRLecM8MmpaOPWu9__6AklEXxh4R-1NctIortJ-3SB1Pb6P3og_dLyo5UOprfL4qdHwglYeA4k--J4tnZ2c7IvY3SsGNaT8W-07fF22fv0CuB_vTKL97RSp8raOqZaT3z_pYdwxkS7e3vfn7z4meXL7-6-vaTd6-e33z7q-uXL95cPH_36vOr3355ffHrq9_84e2fv3z36kIVF77mXWiq0SdjxzgxerpDf0VTexbRHdMqOecT0hB65mhi2sQStLcvXl_98eLmNX3K_BZNtYynA8fWrj-7ePP7v10__--bz39x_c-_0t--_uI_N__6983__nH1yz-9e_XZ5TefXr7-4vLl3y-__vrNN59cfvUXVZx_VxVXCXAHXh4atqMtcKJk9BvCkTv-2cdjfUS0I0Mfm6p4_4Yq3n9Bm3_gPWj5ESOi21OLlMbT0TGxGgIVAWM0GRo9w2kI58Smt-iOYxnHU4dQCvvGqeHOgK3JFVW8v1KfkXNNPTFOnIGtSao4f6WOzD7RRvpPTEsVZ69VcXanY7g0HlPe2Rp9kPdidl12mX37nnehit7ttqOfUiJkOjbvldobkpM70t3h2MbTsdalN7j_1aExJu7ts_90rujdK9-Rb79zuPSdysp3xGUeWKTnzk9pMtR7ZESnrCHox-YpERY-nJM-Io5ljs3b0ZanY8PRfjqlc0Cs-Rhnb6kTYpVHxpj-hFbfpRN2f0k5d_8QcfUHbHM67pccQmWzIdR3BXHxHk0dm-4TJobTG7gMJBOt5bKP_lfNnstFd6zzV_RXvfv6U8sTQIky7-5CPTWNHnFn13uhzgggruwO6BR51Dj6yYl7i_dCFb3ff0hFe4WKagZUHOu9Z9PJwoNnMnz3YPH2c-9ui9iO-OjN3o9Xl6m4m9dFMuRVMsT5mqPb2-rqc0X4Ia86EXil1AJ5tUJl33SHyfXExWPJuomTQkxcbpjBYkU_WEv7NZ-15Dd1ckRqq8HUyut51htQG0X0p0bJjBq_GZSZUMGOF-tmpsvlzLChgg9eYK2w3cV8DAdZiKueUtSSzQj6aS9YPw304Uko42VzHdXmQsbaXKy3w1sq9CGdfJfL3gu2VDW54E07puWVPS9qgURItYyFJCWS2uy50oywjWTEBcZ6ShHCmDcVlg5uh4v4SJMLKoobK3pIxUHAFlfl2us-4MKiOeDKw-zAt3t0ZirwczmbET6oYGw_VIS4aipJBxMKMwnVtMozCWEluHK8Obgt9iS0-ZsYyAqnssLhxLTYB0M4ICFoYlInyce4qiL7ANkHyD5A9kGBvW5kHSAakwO8vwa8H3g_8H7g_fAvgfdzjPfvAe_PExVBy7rCh6NbAdSeqPGu1KIebVlcYxH83SaPRB3E3I1SIarDmqhNAwSVeiAxiwZ9ZMbEsTzSpi2K2542LVH2zGRo8TED6kJcnbcfbAacDcwhQeAQgUMEy8CLQq8Rn514P5RDVsvOzg-jRxmTsypIe2y8oA5fXIHMhFnuVb5Et7gy40dGlS_RLaLMJJc-KkdEm6rh0KaUjPNsKOpyR1GLO4o6MVHLeBStVpvJziCV2Bqk0q4QpeJOSmq6yIf8uEJj4iAQ-couS34P2VQHLa8zxyDzgnf0NyzHLSi2SbErStLsgfbsif3VR4oLnyeqvrgfTCt_g_HbvqXYod3U95S42XTZI7zrAvJSUEA-xX1sMxk1J0mLqPdEBnsHF0Np5XMom2bOp42QdTmipcWIFiBc_KVThcd0Fcaum8zCdetwecSaj_osSnHys5JPEeb31Pvyjh_WDfBTAmk6NHIuRpJMSCykYeW_06ZoIsq5GElSAaBlT3JDd3l9oCXNBbMFQ2pvfEiY8ZD8zBtFiKtzmWetxVlNe5vsD8EhyxR3u3yPJsoa4ms0m-rSjI7hSOwrTUh8nwRKu7KEVAHIB5BvS0E-ias4GR852Pn1Zju592Y7W-PNdnLvzQKGBwyfCQxfBQwPGB4wPGD4UGqpm_nh0GSCOGnT0gEMDxg-dzB8jUVwJX9hDT5sigyPNRUn3pVNsRa-AxcHGxef4CVwcZBLdz_uXOQ_cJFZURzUNMpBTSM_S2UvdvuWZFzygkJR-e4Lgxo3KPmJXh_oCwNZQV8Y9IXJMnunjsYwaAyDxjCo74iahmgMg_qOPNd3lPbRGQadYdAZBp1hICdco_byLlqj5CnToLgRfB-g9pEFXkV_lvA8hA3NiT9xwIUKh2_Fdo34qWwpNnydpFMDHZV1HZbthR-AL6PRZo5khUPMEOIJ8eRINoCqM1HuftajDBQdKHrBUHTUxgCKDhQdkZ6coeiyAhQdKDpQdKDokBO-UfQKUPQ8URGn8t-WFbDPO4CNw7g5OIybTLvLVIhKpoVA8jWA4ujdrGslsaSlnXndJj87IH79O-a12nECBbGzdOJFYQu8bFZVJE5t2pyXFdmsoF_mfREUGBycxxtrqI-P-vgFbIINywGoG1A3oG6eFtxDEfPtL2IOtxbKCcopT8oJKxYVyP0Vdx2NwNEIHI3AUz-Alv7OwodlEqca3rZbbchi4503WENhbIb9_HfXxtaNrRtbN7butKmQ2G7Vyi7QSaCTQCcRjkY4GuFoYKU8uE-KlD-slH8NDqwUCw_KKR_nIztc8kKGcqLKSUZHYnQkRkfiRE53YncFL_jRNJALtgWj_bSugvLEaIILHwxFitEEF01wIStogosmuMmV71UqKN-L8r1oggv8AfgDwHGA41zjD1WU70X5XpTvRfleyAnXB0eVGsr3ogkumuCiCS5saDTBhW-Vgya4yh5QZjTBRRNcYIboMooWn2iCC_FEE1w0wQ1tPdaBogNFRxNcNMFFpAcoOiI9XKPo-0DRgaIDRQeKDjnhGkWv7AJFRxNcNMFFE1w0wUUTXDTBLWoT3Iq0Xf2Tgml5GIxOWM-lREKHPQlxjJCUSOqy50qTPQnIX8G5NUTcEWUGL7IqGVHoBIXMueBnwMrIDkB2AM7Yw1YpmH5eNzPIEoD9lp-1wjhXoaIgVwG5CshVQK4CzgBw5N82-fNvWSuqCnI1UPEAFQ9Q8YAHHxMRaVQ-QOWDaFSwNiCqqL-A-guov4D6CzjgjtPlqL8A8UT9BdRfCG091pBhgQwLZFggwwIZkMisQLyJ65yGPeQ0IKcBOQ3IaYBfjZwGnnMa6shpQP0J1J9A_QnUn0D9CdSfKGz9if3Y9Sf2g-2As4E5JIgdInaIeBl4gdqt67fi6vqSgEEZvDU_yz9wZ1bkcf-WZMcYkfLI7BsnRm_-Hb3nTPVh2aXKdmdp6ZoSa43urmR3iAvX9KkPn7e699NbZ5_Q253pZEickktKQ6AfW44gemy7vSO0OOWaJRuncm-pIJiT0HLQjAK8LllWjkFWJS-Eg7o-nrE4FIP0N5LoKCOpPDoSj3WBsfuwAwiYCYvYLjuSDztsbhk2c2cFbW_GF7gQZhOvsJ-YCiYGE5NMbb0t4QKHstEsIKjm5ztJoeAs-EoPnN7t9JUKMvERfKPW1vhGUUaynMW0gW8UbRiPzkc2wW2c8cqQpC6Oi_BhnR3yZ5112XOlxZ_lXuVPNqrsZaPKXjaKyQXIhr9LdV_YdzWyyx3iX8MawhriR-twoHu7sMv4tFY5sNm78OdQnSKkbMj8yQbTOLMixNXE61I6I4DzkVNdWdISxU5LkpakTJQizdVhjPSiZGjLJkiadao5UvI3L61SpLlqZ35EwU_PBZQ83mAvTShokMxmmjox3Ri7KXfhFSkisdVAYmOcp5BZEtPiiZgoHkvqxHRjqJqEiDvWraExJqWh6SHpDcFyIWlh9knZds6HRBu675QHRD89d1fA7duz1-6XF3ZFSqduOfSf3TMtUnYvzgyb7pb_Bw", "full": "7V1Lj-NYGd3zK4L3aZdvHlWFXBnl1RHSDLRQjwTLVOLqMpPEwXF1Te9AA2hamh0sgNkwYoMQSMCGeUDzZ_o1K_4CdlLVnUpX-XXv9fc5PpvupOI4x9-9vv5e5x77vY_ns9pjx1-53uLEsO4dGDVnMfGm7uLRifHhw_v1I-O9znfs7w5-2H_4kwfD2mri-U59OfaDS3fl1B582Hv_-_2aUTfNHznhR9Ox75jm4OGg9sHFyp38-IP3a417Vu3B1fGmOfyBUTPOg2D5PdO8vLy8N48OCzHc8_xH5jSYrszrc98L3xnhT-_84hus4XmNjn3p-R9t_q0HbjBzOt_-5hevv_j58y-_evHfT2xz64PNm47tTp1F4J65k3EQnqdjT3xnHHh-LXiydE6MiTdfeivHNzrffvHsxe-evn721DavDunYvvvoPFh1Xn729NVv__zy03-9-sMvX_7tT6-efvry83--_vs_Xv_nry9-_fv__fuz59_86vmzz59_-ZfnX3_96ptPnn_1R9u8-q5t7gKILq0-c1dBZ-taa-70xHgQXeH648V47nQeuOOFZ5tv_2Cbb7_Qufpgc6Kbp5g749WF79QWF_NTxz8xwkF258uZO3GDE-OJswoPGQeB755eBE6IcOo-diMbrzqiaZtv39kfOU869pl7FpyvOpZtXr2y597U6czHP_V821y_ts31kYEbYTwNbbfqhCfavFi_r0fGvv7b5o1tbg5fBePHIQgRXtvmlT2ZOWdvoEeXs3IfLTqj8IDof3vmLpzo8PX_4ViFR-98R1x_5_6N7zR3vmPetIHvTKLxqS1n44kzD4fsxBifeo8dY-vDK-hzJ_C9hXd9tfWLhRt0fnYRjoHjX13j-k_20vHrc3cR_kTn6CAcsLdvQ8u9PYm5-wMr72IxrQVOODdPjKMDw9w-pmMvvOgMSzeYnEcGdJadXmS-8H_bm0RWjK716lX4q5vjphf-ZgJaofHevLEfe-7EiUZ388JeA3CiuXseDtEGTTA-O4sO2bywzc3vb_6dnIergBmPplUYmm0UAzIUt9lkF027ADSn48lHF8utE6_v7zcnNq8_3xztO6vAvPPgzY-3bqJ4M-e3YYhdGObVehQu7rsrU3R7vztywwwj12gn2moH5dSLLjPzAI44gupxBDXMMNW1gMIqEG-TLPfXbauAlWIV0DRfFMPBTIm3CfyKd56hx-2YZ2jctBYZ0baS0Yr8N1mjMDRxIyhIUNDZIo1jwWNkaFDwsAXuFdpVLCZgEMZd4UrzKHHBPx_PzqTdgrgHcbIza7Ulnn8jGih5fTVNELJ4AZogdGkgyPqJmqwxwoDwGpAh_YDcv4YwnoWxWPSNzYvCIOX32weS0bFQGx3LWLIAeF1e1hpI5hKEmlxCN0PcfCgSYWw7LjmTcllmdTGIZCZ2MQi7RDZTt3bRxAwDFvFT0vyiQdVlYZuBZF6veFu0E0G86xRoniSaIA3ordLNsIwUZAXivEPDSBP5NDmU3_plqAmipJsUtNGWWoYsWji6rGzSZWETlORQuk1jk75EeKXfRkno2qxLu30WYVafVRlziALinSPTRDGV2YjwQEEc1DQNWQfjUGQquhYQPBSDSHXuUj3CHqnN4LDCYdXlfO2OoIXuHGRQueWVe_QQBvwGBnOF6VxhODA9-hoEAwhJA6MdUkz40AJ5C-QtkLdA3gJ5C-QtkLdA3qpQPhmkLdQZSkCXaoMuBboU2DmgS2FA1MQO-0qXUtP1BuYWmFtgboG5BeYWmFtgboG5BeYWmFvUKZBDMLfA3AJzi7hKCZskP7GatJVc1eGqpspuk1VltwWektL6UKOdddPp7cVa5I8QWYDqS3olWkANqUHlrUHfVuJqJZW4hLoFs0GILUtlWDeWLCu4Giwx4cCRIeuuHCf7k5fn3sxRVrckBdPjBCaLH6cIDFqI0EKEthnYYr_vkZgH5nGq_FmbNnbt8YKzO5EOaULnIS-rYM7I9mftdz8_szmTN99MMHWrOGfUEchFxuaAVrrmAE3OeTGIRuwQ9dghGkq2Cskh2m3oLs4htWgdUuvAyCJZqOkx3azYhoisiueqqmrl4pmpX0PyPoNu3meB61ypKYe_4QeRWm0etdAQ0vqEq_UZp7unNLc-V_r4Yn8xvfJdTNzybUln4LWvKbK8uuJ7KNTQudStY_nmqLdUPUU3ZyRYO1hcSq-cl5K35KO7kDlihKVHhAUVLn7dr-lL7w3i0E1QhG5DFkHTgAWK_E-EPWnqU8no4Lvv5c0VP20YEPcQ0BnQiFJciZqUWErHKn6l1egiilJciaoE0M1IMme4fHuiRecNsweXNMjN4CC-pDj3pmHIPnPJu9Zk7qbDPOtDcspS42pX7qvJzwynvpq8z9KCWJMW_V6zFm_ipu69Za0minwo8u1pkc9ilSfj0YNd3mh2WPpodrg30eyw9NEsyvAowxdShm-hDI8yPMrwKMOneiyNCufwqkni6MYyRBkeZfjSleHbFMmV8qU1ePgUBdKaqpPvKmZPHd6Ji37uPUK4JC76pQz3Zcei_ImLwvYuwtZTJdh6Ks5TOZSWKFcpdFKJUhRUs6ugmo39f7B7NZSQoZqNuQLVbKhmF9nZdATZbMhmQzYbstmQzYZsNmSzsect9nmFbDb2vOW05611XIhudpot3IovsabsXczmgeisWzJz5Yh0cvJX0e-qIGaaekS0Nv0OmIwsEr1DBklkSCJDEhmSyJBEhiQyJJH33xY85wmz_mdxAE1gaAJDE7gy-xrI-kMoNqDNj7Yo1WeQhUjxkLoDXRsqyelHGOUAJqWRPou4AmUi2nskLo6wKHiUMqmmZLf33eY2xV6MJghZnAZNEBgOTJfeKgzmBgZG-zKljphCX10YorqgNXJUj0hlRC1YRdSCRUQtWEXUgu22-_vLqABljikNiqFVhvzIYaKS_DRMz5JMT9whTCBYhMRAIUAMBDEQxEAQA0EMBDFwz4mBkEAAMRDEQFR8S0YMFLcrvA14-RCqWTYWL5aNxYtlY_Fg2VjsWDYW-zqYxY5lY4FlA_YEWDZg2ewBy6YJlg1YNmDZMJaWqIpNZORDqxWvqXzi680Bt8ApUZpJgvwBkfxB-sWzcFB5M3G6Vddk_O-i1ekosQwKV8qLiwfkFUePkx3Ky3Nv5uR-yIw4gelxApPFkVMEBtuQotrIrcKWVvksn9yWjGh7yfW28ind3g6TSLoXfiGHCi2Jtilag7Ddi2rBVbK-2SaS32VIfsskNbFtLtcAAi47GgTRIFhe9_NQOslF9jSDM8LWGVG5BumNNZrsi94qFTxkJ4saLEiUwuuC11VNrwt3LGULc5qiK3Ub5hFFQhRdaOinUu3MEnCBmDcGEsPr0VkL95VenoTe4kuTdfK3x4qrziMcSVqJqpwgB3eNu21wD6UJFGhEb_d_p3TZFo3q7A1eHSvIbkSgBIo6F6mRsRtYqGxNHkj2SSsFIxOyaQfXK95ScMPhhsMNhxvOZ55QrCsxbncjnRhpq6IdxbJ7ZBbXy4sR4jBCmsNLPZFxNicpzSUKHryGfRRT6bKySZeFTWRbCQXHVkLBsZVQcOQ1CM68BsGa1yAqwmtAvx_6_dDvB5aFmpjZAssCLItCWRZgdGeLfHSzLPoSftj-MUDUxIdgo-DJC--0HFtQD1naQsA7Db1TQcG4wHYrcmlJ_TYZlW5_aAIxGGI4fd5qgEQ7QeM-wnqrc3dsuFCwBR93EvMi377oRbjWt-vv9dhppw2hnaY1yakeEZK_UITmQJdAKjGW5dJKYrlo7tHWBKlLb5UePYQBv4HBXGE6VxgOTJYFdn8hyHCUlECKix-aqRpHsNm0Cl-UrHGkTdk4Aj9Z7v4iyKq3eexbhJmCyBvtM2ifQXM3mrur3D7TItmHiEel-Ka7cafaXDYPJK_cHBok9DcD3KV7l2nqKRS84-WUlltFaCA5OQVvmXmhtxOMGM5AMkgUxa8sh8n8UgVl2oFkmVawL22rR9glspm6tQt7OnHb06nLUnuhWWFbYO-vNOFd2yiNMmq_DNUOFKsgPoJ2dRQb0OanyyZ9BlmI_Ez4dqmoIIJFm3sDZaIKEg9QJuJ2j8TFEYdGdSUl8noxmiAM6HUcGA4MQ4GNJgaGbmC0LVPqiCn01YUhqguFE-cEG-LcPu4XPSBDoSOiFmylGPeXUQHKHFMaFEOrDPmRw0Ql-WmYniWZnrhDmECwKImBRyAGghgIYiCIgSAGghi458RAixUxUIAYiIoviIEgBib66MeGDpaNxZtlY_Fi2Vi8WDYWD5aNxY5lU8UNJLtENgPLBiwbsGzAsmHUHdc8AMsGLBuwbBiLq1TFJjJ6ztWK11Q-8fXmgFvglCjNJDWS65sxi7XIHyKxANWX9Eq0gBpSg8qbibttk6xW0iZZQt2C2SDEliWHrBvLQFItNzuWuHgAitlQzC5WMbtBz0MioLsM-TNuCCCN6K3SpYeAHgb0umDDZ_R1oJcBtqDXWKp0-3vhVoiLzQR6z9F7jt5z9J6j9xy95xClQYyy5355GscCPeiI2_jeK8Sd8M1GIRI5eZ_ECtOnaZaKNn2Wv02fTK7OPlqyjmJBNQ4MCLObtIq7EkK8COJFEC-CeBHEi0CrAq2q_LSq6uwUNuC3hRuDOiV14qEJWhloZaCVQbwJ4k1opoR4E8SbKi3exLfEDBEnlFP5Cp31mUU1LUhJQUoKikWQkoKUFKSkICUFKSlISUFKClJSkJKCVg-EciAlhekJKSlISaXOJrVB5wWdF3Re0HlB5wWdF3Re0HmxzQ5ovBWvO3Mj0B6CQAsCLfiaINBiQNCLob8NGlxecHnB5QWXF1xecHnB5QWXF1xecHnJcyBH4PKCywsuLyQiIREJiUhIREIiEhKRkIiERGRlJSKPpSUij5Mdystzb-Yoq1ySgulxApPFkVMEBl1E6CJC5wxssd_3SMwTs3Vg5NlxKLaAl7gyN8Rieg05cOdOfe5N3TN3cvWd8SS4GM_qEapVNEo33odg_fmbdyK6xK334VnfPd_u2h8euv4kPDy4WM6coBZBOTHCj_3AMDdmuz5CSfsPe5Pk3npqTyeCt0w9DzJtJXfDAQ5cZ3fmpcgj3J6_3L4U15nmmtFZrqR555VsTJe56fCuC0gYCYa7SHRL5wXtL-cTVkiziDfpB6aJgcHAqJG53xMrMJwb3Qr2QMTFTlaq7gPESu8EvfsZK1Vk4DPERr29iY3ybyqWIzbKdhl3jkcxyW3s8lQgpBE2jOHhnd3n552N6K3S4-e5t_jNjRb93GjRz41qWgFzIz6kEneS2tlV_Nu4h3AP8XnqMHj2juCX8fRWGfjsI8Rz2J825dwQ_OYGaZ65Ycg-iVXuCCS7A5xuLFn8NF07Jcm4KFUaq_sS7UVqsBWTJC2aEQDmRP7Nlas0VoPCmSRxz7kEZeYca2nhBIoWC2pJjtWUXXrFygi2lQhWgk8hKMH0OIHJErFoBzOSeNQoAnc69mfuwqnNvE0l_cTwo5K0sf6kvgqezJzOLPpL_dwZP34S3QHXf16_jr68tSqGOMd-EP63mni-U4_eXLqrcLX8Pw"};
+
 /* =====================================================================
  * 学曲子模式：载入自己的曲谱（MusicXML / .mxl / MIDI），分段循环、速度阶梯、
  * 从后往前、按小节统计易错处、记录进度。曲谱只存在本机（IndexedDB），不上传。
@@ -4309,33 +4312,14 @@ async function deflateRawBytes(u8) {
   try { return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); } catch (e) { return null; }
 }
 function isSongLink(h) { return /^#?(pop|z|s|e)=/.test(h || ''); }
-// 加密存放的曲谱：仓库里只有密文（scores/编号.bin），密钥只在链接的 # 后面（不会发给服务器）
-async function fetchEncryptedScore(id, k) {
-  if (!/^[0-9a-f]{8,32}$/.test(id)) throw new Error('链接不完整');
-  if (!(window.crypto && crypto.subtle)) throw new Error('这个浏览器不支持解密');
-  let r = null;
-  for (const u of [new URL(`scores/${id}.bin`, location.href).href, `https://zifenghe.github.io/sight-reading/scores/${id}.bin`]) {
-    try { r = await fetch(u); if (r.ok) break; } catch (e) { r = null; }
-  }
-  if (!r || !r.ok) throw new Error('找不到曲谱' + (r ? '（HTTP ' + r.status + '）' : '（取不到文件）'));
-  const buf = new Uint8Array(await r.arrayBuffer());
-  const key = await crypto.subtle.importKey('raw', b64urlToBytes(k), 'AES-GCM', false, ['decrypt']);
-  let pt;
-  try { pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.subarray(0, 12) }, key, buf.subarray(12))); }
-  catch (e) { throw new Error('密钥不对，链接可能复制不完整'); }
-  return inflateRaw(pt);
-}
 async function learnFromLink(h) {
   const q = new URLSearchParams((h || '').replace(/^#/, ''));
   $('loading').classList.add('show');
   try {
     let r;
     if (q.has('pop')) throw new Error('POP909 曲库已经移除');
-    if (q.has('e')) {
-      r = await learnLoadBytes(await fetchEncryptedScore(q.get('e'), q.get('k') || ''), 'score');
-      const list = pieceList(); const ent = list.find((p) => p.id === r.id);
-      if (ent) { ent.link = `#e=${q.get('e')}&k=${q.get('k')}`; lsSet('sr.pieces', list); }
-    } else {
+    if (q.has('e')) throw new Error('不再用加密链接了：点“📖 学曲子”里的《铁血丹心》按钮就能打开');
+    {
       const raw = q.has('z') ? await inflateRaw(b64urlToBytes(q.get('z'))) : b64urlToBytes(q.get('s'));
       r = await learnLoadBytes(raw, q.get('n') || 'score', q.get('n') || '');
     }
@@ -4349,7 +4333,6 @@ async function learnMakeLink() {
   if (!LM.id) return null;
   const base = location.origin + location.pathname;
   const ent = pieceList().find((p) => p.id === LM.id);
-  if (ent && ent.link) return { url: base + ent.link, private: true, short: true };
   const rec = await IDB.get('piece:' + LM.id); if (!rec) return null;
   const u8 = rec.kind === 'xml' ? new TextEncoder().encode(rec.data) : rec.data;
   const z = await deflateRawBytes(u8);
@@ -4357,16 +4340,11 @@ async function learnMakeLink() {
   return { url: z ? `${base}#z=${bytesToB64url(z)}&n=${nm}` : `${base}#s=${bytesToB64url(u8)}&n=${nm}`, private: true };
 }
 
-/* ---------------- 内置曲目：只有《铁血丹心》 ----------------
- * 仓库里只有密文，密钥不在页面里：第一次在一台设备上打开要用带密钥的链接（或把链接粘贴进来），之后就留在这台设备上 */
-async function builtinOpen(eid) {
-  const ent = pieceList().find((p) => p.link && p.link.startsWith(`#e=${eid}&`));
-  if (ent && (await IDB.get('piece:' + ent.id))) { await learnEnter(ent.id); return; }
-  const t = prompt('第一次在这台设备上打开这首曲子：请把它的链接粘贴到这里（链接里带着解密用的密钥）');
-  if (!t) return;
-  const m = /#(e=[0-9a-f]+&k=[\w-]+)/.exec(t.trim());
-  if (!m || !m[1].startsWith(`e=${eid}&`)) { toast('这不是这首曲子的链接'); return; }
-  await learnFromLink('#' + m[1]);
+/* ---------------- 内置曲目：只有《铁血丹心》（谱子打包在页面里，见 src/songs.js） ---------------- */
+async function builtinOpen(key) {
+  if (!SONGS[key]) return;
+  const r = await learnLoadBytes(await inflateRaw(b64urlToBytes(SONGS[key])), 'score');
+  await learnEnter(r.id);
 }
 // 用户只练《铁血丹心》（2026-12）：把这台设备上存的其他曲子清掉，只做一次；练习记录不删
 async function learnPurgeOthers() {
@@ -4422,8 +4400,9 @@ function learnInitUI() {
   };
   $('lPiece').onchange = async (e) => { if (e.target.value) await learnEnter(e.target.value); };
   $('lPop').onclick = async (e) => {
-    const btn = e.target.closest('button[data-e]'); if (!btn) return;
-    try { await builtinOpen(btn.dataset.e); } catch (er) { toast('打不开：' + er.message); console.error(er); }
+    const btn = e.target.closest('button[data-song]'); if (!btn) return;
+    try { $('loading').classList.add('show'); await builtinOpen(btn.dataset.song); } catch (er) { toast('打不开：' + er.message); console.error(er); }
+    finally { $('loading').classList.remove('show'); }
   };
   $('lOpen').onclick = async () => { const id = $('lPiece').value; if (id) await learnEnter(id); };
   $('lDel').onclick = async () => {
@@ -4443,7 +4422,7 @@ function learnInitUI() {
     const box = $('lLinkBox'); box.hidden = false; box.value = r.url; box.select();
     let copied = false; try { await navigator.clipboard.writeText(r.url); copied = true; } catch (e) { }
     $('lLinkNote').hidden = false;
-    $('lLinkNote').textContent = (copied ? '链接已复制。' : '请长按上面的链接全选复制。') + (!r.private ? '这是曲库里的歌，链接里只有编号。' : r.short ? '链接里有解密密钥，只发给自己，不要转发。' : '这条链接里含有整份谱子（没有上传到任何地方），所以比较长，只发给自己。想要短链接，把曲谱文件交给 Claude 加密上传。') + '在 iPhone 上用 MIDIWeb Browser 打开这条链接，就会直接进入这首曲子。';
+    $('lLinkNote').textContent = (copied ? '链接已复制。' : '请长按上面的链接全选复制。') + '整份曲谱压缩在链接里（不上传到任何地方），只发给自己。';
   };
   const rangeChanged = () => {
     const D = LM.data, n = LM.bars.length;

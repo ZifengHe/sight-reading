@@ -1,5 +1,5 @@
 __pycache__/
-# 私人曲谱（版权）不进仓库
+# 曲谱原件不进仓库（内置的《铁血丹心》打包在 src/songs.js 里）
 *.pdf
 private/
 *.musicxml
