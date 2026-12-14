@@ -891,7 +891,7 @@ function learnPages(piece) {
 
 /* ---------------- 练习数据 ---------------- */
 function learnDefaults(n) {
-  return { a: 1, b: Math.min(n, 8), method: 'plan', plan: { i: 0 }, planV: 2, finger: true, ladder: { start: 60, step: 5, speed: 60 }, back: { chunk: 2, stage: 1 }, need: 3, streak: 0, speed: 80, heat: true, loop: true, stats: {}, log: [], days: {} };
+  return { a: 1, b: Math.min(n, 8), method: 'plan', plan: { i: 0 }, planV: 3, finger: true, ladder: { start: 60, step: 5, speed: 60 }, back: { chunk: 2, stage: 1 }, need: 3, streak: 0, speed: 80, heat: true, loop: true, stats: {}, log: [], days: {} };
 }
 function learnSave() { if (LM.id && LM.data) lsSet('sr.learn.' + LM.id, LM.data); }
 function learnActiveRange() {
@@ -933,22 +933,26 @@ function planSegments(bars) {
   }
   return segs;
 }
-// 生成全部步骤。每段：没学过的手先单手（先听一遍 → 等待模式 → 70% 跟着示范 → 原速自己弹），再双手（等待模式 → 60% → 80% → 原速）；
-// 单手时 App 只在“先听一遍”和 70% 这两步弹这只手做示范，另一只手不出声；
-// 两只手都和前面学过的小节基本一样时只复习（双手 80% → 原速）。从第二段起每段和上一段连起来练；
+// 生成全部步骤。每段：没学过的手先单手（先听一遍 → 等待模式 → 动态速度），再双手（等待模式 → 动态速度）；
+// “动态速度”一步（dyn）：从 start% 起，连续弹对 2 遍提速、错太多降速，到原速连续弹对 2 遍过关（见 planDynJudge）。
+// 单手时 App 只在“先听一遍”和没到原速时弹这只手做示范，另一只手不出声；
+// 两只手都和前面学过的小节基本一样时只复习（双手从 80% 起）。从第二段起每段和上一段连起来练；
 // 每 4 段（约 16 小节）连成一大段；最后整首。
-function planSteps(piece) {
+// legacy = true：2026-12 以前的固定速度步骤，只用来把旧进度对到新编号。
+function planSteps(piece, legacy) {
   const bars = piece.bars, segs = planSegments(bars);
   const seen = { rh: new Set(), lh: new Set() };
   const steps = [];
   const add = (s) => steps.push(Object.assign({ wait: false, speed: 100, need: 2, kind: 'learn' }, s));
+  // 一组固定速度的步骤（旧）↔ 一步动态速度（新）
+  const ramp = (base, speeds) => {
+    if (legacy) speeds.forEach((sp, j) => add({ ...base, speed: sp, ...(sp === 100 && base.hand === 'both' && base.kind !== 'run' ? { need: 3 } : {}), ...(base.hand !== 'both' ? (sp < 100 ? { sound: 'mine' } : { metro: true }) : {}) }));
+    else add({ ...base, dyn: true, start: speeds[0], speed: 100 });
+  };
   let blk = 0;   // 当前大段从第几段开始
   const addRun = (k) => {
     const a = segs[blk].a, b = segs[k].b;
-    if (k - blk >= 1 && !(a === 1 && b === bars.length)) {
-      add({ a, b, seg: k + 1, hand: 'both', speed: 80, kind: 'run' });
-      add({ a, b, seg: k + 1, hand: 'both', speed: 100, kind: 'run' });
-    }
+    if (k - blk >= 1 && !(a === 1 && b === bars.length)) ramp({ a, b, seg: k + 1, hand: 'both', kind: 'run' }, [80, 100]);
     blk = k + 1;
   };
   segs.forEach((sg, k) => {
@@ -967,28 +971,26 @@ function planSteps(piece) {
     if (both) for (const h of ['rh', 'lh']) if (isNew[h]) {
       add({ ...R, hand: h, kind: 'listen', need: 1, sound: 'mine' });
       add({ ...R, hand: h, wait: true });
-      add({ ...R, hand: h, speed: 70, sound: 'mine' });
-      add({ ...R, hand: h, speed: 100, metro: true });
+      ramp({ ...R, hand: h }, [70, 100]);
     }
     if (isNew.rh || isNew.lh) {
       add({ ...R, hand: hh, wait: true });
-      add({ ...R, hand: hh, speed: 60 });
-      add({ ...R, hand: hh, speed: 80 });
-    } else add({ ...R, hand: hh, speed: 80, kind: 'review' });
-    add({ ...R, hand: hh, speed: 100, need: 3 });
-    if (k > 0) {
-      const pv = segs[k - 1];
-      add({ a: pv.a, b: sg.b, seg: k + 1, hand: 'both', speed: 80, kind: 'join' });
-      add({ a: pv.a, b: sg.b, seg: k + 1, hand: 'both', speed: 100, need: 3, kind: 'join' });
-    }
+      ramp({ ...R, hand: hh }, [60, 80, 100]);
+    } else ramp({ ...R, hand: hh, kind: 'review' }, [80, 100]);
+    if (k > 0) ramp({ a: segs[k - 1].a, b: sg.b, seg: k + 1, hand: 'both', kind: 'join' }, [80, 100]);
     if ((k + 1) % 4 === 0) addRun(k);
   });
   if (blk < segs.length - 1) addRun(segs.length - 1);
-  if (segs.length > 2) {
-    add({ a: 1, b: bars.length, seg: segs.length, hand: 'both', speed: 80, kind: 'whole' });
-    add({ a: 1, b: bars.length, seg: segs.length, hand: 'both', speed: 100, need: 3, kind: 'whole' });
-  }
+  if (segs.length > 2) ramp({ a: 1, b: bars.length, seg: segs.length, hand: 'both', kind: 'whole' }, [80, 100]);
   return { segs, steps };
+}
+// 固定速度的旧计划第 i 步 → 动态速度计划的第几步、从什么速度接着练
+function planMigrateDyn(piece, steps, i) {
+  const old = planSteps(piece, true).steps;
+  if (i >= old.length) return { i: steps.length };
+  const o = old[Math.max(0, i)];
+  const k = steps.findIndex((st) => st.a === o.a && st.b === o.b && st.hand === o.hand && st.kind === o.kind && !!st.wait === !!o.wait);
+  return k < 0 ? { i: 0 } : { i: k, sp: steps[k].dyn ? Math.max(steps[k].start, o.speed) : undefined };
 }
 // 旧版计划（没有“先听一遍”）的第 i 步，对应现在的第几步；正要开始单手认音的，从它前面的“先听一遍”开始
 function planMigrateIdx(steps, i) {
@@ -999,15 +1001,17 @@ function planMigrateIdx(steps, i) {
 }
 function planListening() { const st = planOn() && !planDone() ? planStep() : null; return !!st && st.kind === 'listen'; }
 // 本步 App 出什么声：示范（只弹我练的手）或不出声。等待模式没连 MIDI 时改成慢速示范
-function planSound(st) { if (st.wait) return MIDI.connected ? 'none' : (st.hand === 'both' ? 'none' : 'mine'); return st.sound || 'none'; }
-function planMetro(st) { if (st.wait) return !MIDI.connected && st.hand === 'both'; return st.kind !== 'listen' && (st.hand === 'both' || !!st.metro); }
+function planSound(st) { if (st.wait) return MIDI.connected ? 'none' : (st.hand === 'both' ? 'none' : 'mine'); if (st.dyn) return st.hand !== 'both' && planSpeed(st) < 100 ? 'mine' : 'none'; return st.sound || 'none'; }
+function planMetro(st) { if (st.wait) return !MIDI.connected && st.hand === 'both'; if (st.dyn) return st.hand === 'both' || planSpeed(st) >= 100; return st.kind !== 'listen' && (st.hand === 'both' || !!st.metro); }
 function planOn() { return LM.active && LM.data && LM.data.method === 'plan' && LM.plan && LM.plan.steps.length > 0; }
 function planIdx() { return clamp(LM.data.plan.i, 0, LM.plan.steps.length - 1); }
 function planStep() { return planOn() ? LM.plan.steps[planIdx()] : null; }
 function planDone() { return planOn() && LM.data.plan.i >= LM.plan.steps.length; }
 // 本步实际用的速度：等待模式（需要 MIDI）不看速度；没连 MIDI 时等待模式换成 50% 慢速
-function planSpeed(st) { return st.wait ? 50 : st.speed; }
-function planSpeedText(st) { if (st.kind === 'listen') return '先听一遍'; return st.wait ? (MIDI.connected ? '等待模式' : '50% 慢速') : `${st.speed}%`; }
+const DYN = { up: 10, down: 10, min: 40, ok: 2, bad: 0.15, fails: 2 };   // 动态速度：连对 ok 遍 +up%；漏音加错音超过 bad，或连续 fails 遍没弹对，−down%
+function planDynSp(st) { const P0 = LM.data && LM.data.plan; const v = P0 && st === planStep() ? P0.sp : undefined; return clamp(Number.isFinite(v) ? v : st.start, DYN.min, 100); }
+function planSpeed(st) { return st.wait ? 50 : st.dyn ? planDynSp(st) : st.speed; }
+function planSpeedText(st) { if (st.kind === 'listen') return '先听一遍'; return st.wait ? (MIDI.connected ? '等待模式' : '50% 慢速') : st.dyn ? (st === planStep() && !planDone() ? `动态速度 ${planDynSp(st)}%` : `动态速度（${st.start}% 起）`) : `${st.speed}%`; }
 function planStepLabel(st) {
   const pre = { join: '连接 ', run: '大段 ', whole: '整首 ', review: '复习 ', learn: '', listen: '' }[st.kind];
   return `${pre}第${st.a}–${st.b}小节 · ${HAND_CN[st.hand]} · ${planSpeedText(st)}`;
@@ -1022,11 +1026,12 @@ function planWhy(st) {
   if (st.hand !== 'both') {
     const dim = `${other}不出声，谱上画成浅色。`;
     if (st.wait) return MIDI.connected ? `单手认音：等待模式下你弹对了光标才往前走，不用管节奏。App 不出声，只听你自己弹的。${dim}` : `单手认音，慢速，App 弹${HAND_CN[st.hand]}做示范。${dim}`;
+    if (st.dyn) return planSpeed(st) < 100 ? `${HAND_CN[st.hand]}跟着 App 的示范一起弹，把节奏弹稳。${dim}` : `${HAND_CN[st.hand]}原速自己弹：App 不再示范，只有节拍器。${dim}`;
     if (st.sound === 'mine') return `${HAND_CN[st.hand]}跟着 App 的示范一起弹，把节奏弹稳。${dim}`;
     return `${HAND_CN[st.hand]}自己弹：App 不再示范，只有节拍器。${dim}`;
   }
   if (st.wait) return MIDI.connected ? '双手合起来：等待模式，先找准两只手的配合，不用管节奏。' : '双手合起来，慢速，先找准两只手的配合。';
-  return `双手跟着节拍器弹，${st.speed}%。`;
+  return `双手跟着节拍器弹，${planSpeed(st)}%。`;
 }
 // 把本步的设置套上：范围、哪只手、声音、等待模式、速度、节拍器
 function planApply() {
@@ -1046,12 +1051,12 @@ function planPassValid() {
   if (!planOn() || planDone()) return true;
   const st = planStep();
   if (S.settings.hand !== st.hand) { toast(`这一步要求${HAND_CN[st.hand]}，这遍不计`); return false; }
-  if (!st.wait && S.settings.speed < st.speed) { toast(`这一步要求速度 ${st.speed}%，这遍是 ${S.settings.speed}%，不计`); return false; }
+  if (!st.wait && S.settings.speed < planSpeed(st)) { toast(`这一步要求速度 ${planSpeed(st)}%，这遍是 ${S.settings.speed}%，不计`); return false; }
   return true;
 }
 function planGo(i, why) {
   const D = LM.data; const N = LM.plan.steps.length;
-  D.plan.i = clamp(i, 0, N); D.streak = 0;
+  D.plan.i = clamp(i, 0, N); D.streak = 0; D.plan.sp = undefined; D.plan.fails = 0;
   learnSave();
   if (D.plan.i >= N) { learnRestart(); toast(why || '🎉 学习计划全部完成！'); return; }
   learnRestart(planApply);
@@ -1059,7 +1064,7 @@ function planGo(i, why) {
 }
 function planJudgeDone() {
   const D = LM.data; const N = LM.plan.steps.length; const i = planIdx(); const st = LM.plan.steps[i];
-  learnLog({ d: today(), a: st.a, b: st.b, m: 'plan', st: i + 1, of: N, h: st.hand, sp: planSpeedText(st) });
+  learnLog({ d: today(), a: st.a, b: st.b, m: 'plan', st: i + 1, of: N, h: st.hand, sp: st.dyn ? '100%' : planSpeedText(st) });
   if (i + 1 >= N) { planGo(N, `🎉 第 ${N}/${N} 步过关，《${LM.piece.title}》整首原速弹下来了！`); return; }
   const nx = LM.plan.steps[i + 1];
   planGo(i + 1, `🎉 第 ${i + 1} 步过关！下一步：${planStepLabel(nx)}`);
@@ -1407,16 +1412,17 @@ function learnPassEnd(pp) {
     HUD.last = `这遍 ${pct}%`;
     if (pp.full && !planPassValid()) { }
     else if (!pp.full) toast(`这遍从中间开始，不计入过关（弹对 ${sc.hit}/${exp}，错音 ${sc.wrong}）`);
-    else learnJudge(clean, `弹对 ${sc.hit}/${exp}，错音 ${sc.wrong}`);
+    else learnJudge(clean, `弹对 ${sc.hit}/${exp}，错音 ${sc.wrong}`, (sc.miss + sc.wrong) / Math.max(1, exp));
   }
   learnSave(); learnPaint(); learnUpdatePanel();
   learnResetScore(LM.startT0);
 }
 // 判断一遍的结果（MIDI 自动判断，或手动点“这遍弹对了”）
-function learnJudge(clean, detail) {
+function learnJudge(clean, detail, errRatio) {
   const D = LM.data;
   const ok = clean ? '✓ 弹对' : '✗ 没过';
   if (D.method === 'free' || planDone()) { toast(`${ok}（${detail}）`); learnHudUpdate(); return; }
+  if (planOn() && planStep().dyn) return planDynJudge(clean, detail, errRatio || 0);
   const need = planOn() ? planStep().need : D.need;
   if (!clean) { D.streak = 0; toast(`${ok}（${detail}），从 0/${need} 重新数`); learnHudUpdate(); return; }
   D.streak++;
@@ -1442,6 +1448,26 @@ function learnJudge(clean, detail) {
     learnRestart();
   }
   learnSave();
+}
+// 动态速度的一步：连续弹对 2 遍提速 10%（已经原速就过关）；错得太多（漏音加错音超过 15%）马上降速 10%，
+// 小错不降速，但连续 2 遍没弹对也降；最低 40%
+function planDynJudge(clean, detail, errRatio) {
+  const D = LM.data; const st = planStep(); const sp = planDynSp(st);
+  const go = (nsp, msg) => { D.plan.sp = nsp; D.streak = 0; D.plan.fails = 0; learnSave(); toast(msg); learnRestart(planApply); };
+  if (clean) {
+    D.plan.fails = 0; D.streak++;
+    if (D.streak < DYN.ok) { toast(`✓ 弹对（${detail}）：${sp}% 连续 ${D.streak}/${DYN.ok}`); learnHudUpdate(); learnSave(); return; }
+    if (sp >= 100) { D.streak = 0; planJudgeDone(); return; }
+    const nsp = Math.min(100, sp + DYN.up);
+    return go(nsp, `✓ ${sp}% 连续弹对 ${DYN.ok} 遍，提速到 ${nsp}%`);
+  }
+  D.streak = 0; D.plan.fails = (D.plan.fails || 0) + 1;
+  const many = errRatio > DYN.bad;
+  if ((many || D.plan.fails >= DYN.fails) && sp > DYN.min) {
+    const nsp = Math.max(DYN.min, sp - DYN.down);
+    return go(nsp, `✗ 没过（${detail}）：${many ? '错得太多' : `连续 ${DYN.fails} 遍没弹对`}，降速到 ${nsp}%`);
+  }
+  toast(`✗ 没过（${detail}），${sp}% 再来`); learnHudUpdate(); learnSave();
 }
 // 过关记录：同一天同一项只记一次
 function learnLog(x) {
@@ -1482,7 +1508,7 @@ function learnStatusText() {
   const judge = MIDI.connected ? '每遍结束自动判断（60 个音以内：没有漏音、错音不超过 1 个算弹对；更长的段落每 60 个音允许错 1 个）' : '没有连接 MIDI：每弹对一遍，点“✓ 这遍弹对了”';
   if (planDone()) return `学习计划 ${LM.plan.steps.length} 步全部完成。现在是整首自由循环；想再从头走一遍计划，点“从第 1 步重来”。`;
   if (planListening()) { const st = planStep(); return `学习计划第 ${planIdx() + 1}/${LM.plan.steps.length} 步：${planStepLabel(st)}。${planWhy(st)}`; }
-  if (planOn()) { const st = planStep(); return `学习计划第 ${planIdx() + 1}/${LM.plan.steps.length} 步：${planStepLabel(st)}。${planWhy(st)}连续弹对 ${st.need} 遍过关，已经 ${D.streak}/${st.need}。${judge}。`; }
+  if (planOn()) { const st = planStep(); return `学习计划第 ${planIdx() + 1}/${LM.plan.steps.length} 步：${planStepLabel(st)}。${planWhy(st)}` + (st.dyn ? `动态速度：现在 ${planSpeed(st)}%，连续弹对 ${DYN.ok} 遍提速 ${DYN.up}%（已经 ${D.streak}/${DYN.ok}）；错得太多（漏音加错音超过 ${Math.round(DYN.bad * 100)}%）或连续 ${DYN.fails} 遍没弹对就降速 ${DYN.down}%，最低 ${DYN.min}%；到 100% 连续弹对 ${DYN.ok} 遍过关。` : `连续弹对 ${st.need} 遍过关，已经 ${D.streak}/${st.need}。`) + `${judge}。`; }
   if (D.method === 'ladder') return `速度阶梯：现在 ${S.settings.speed}%，第 ${R.a}–${R.b} 小节已连续弹对 ${D.streak}/${D.need} 遍。${judge}。`;
   if (D.method === 'back') return `从后往前：第 ${D.back.stage}/${learnBackStages()} 步，现在练第 ${R.a}–${R.b} 小节，已连续弹对 ${D.streak}/${D.need} 遍。${judge}。`;
   return `自由循环：第 ${R.a}–${R.b} 小节反复播放。${MIDI.connected ? '每遍结束显示成绩。' : ''}`;
@@ -1541,7 +1567,12 @@ async function learnEnter(id) {
   if (!LM.data.plan) LM.data.plan = { i: 0 };
   LM.plan = planSteps(piece);
   fingerApply(piece, LM.data.finger !== false);
-  if (LM.data.planV < 2) { LM.data.plan.i = planMigrateIdx(LM.plan.steps, LM.data.plan.i); LM.data.planV = 2; LM.data.streak = 0; }   // 计划加了“先听一遍”，步数对到新编号
+  if (LM.data.planV < 3) {   // 旧进度（固定速度的步骤）对到动态速度的新编号
+    let oi = LM.data.plan.i;
+    if (LM.data.planV < 2) oi = planMigrateIdx(planSteps(piece, true).steps, oi);   // 更早的计划没有“先听一遍”
+    const m = planMigrateDyn(piece, LM.plan.steps, oi);
+    LM.data.plan.i = m.i; LM.data.plan.sp = m.sp; LM.data.plan.fails = 0; LM.data.planV = 3; LM.data.streak = 0;
+  }
   LM.data.plan.i = clamp(LM.data.plan.i, 0, LM.plan.steps.length);
   LM.loop = LM.data.loop !== false;
   lsSet('sr.mode', 'learn'); lsSet('sr.lastPiece', id);
