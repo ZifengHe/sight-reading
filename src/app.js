@@ -2024,12 +2024,25 @@ function prepFollow() {
   FOL.need = new Set(); FOL.got = new Set();
   for (const e of o.evs) if (practiceHand(e.hand)) { e.notes.forEach((n) => { if (!n.tieStop) FOL.need.add(n.midi); }); if (e.el) e.el.classList.add('expect'); }
   updateStatus(o.bar);
+  if (FOL.need.size && LM.active) FOL.timer = setTimeout(followHint, 3000);
   if (!FOL.need.size) {
     playOthers(o);
     const nx = S.ons[FOL.idx + 1];
     const gap = nx ? Math.min(2, (nx.t0 - o.t0) / factor()) : 0.5;
     FOL.timer = setTimeout(() => { FOL.idx++; prepFollow(); }, gap * 1000);
   }
+}
+// 学曲子的等待模式：3 秒没按对，App 轻轻弹一下还没按的音，并在屏幕键盘上亮出来；之后每 4 秒再提示一次
+function followHint() {
+  FOL.timer = null;
+  if (!P.playing || P.mode !== 'follow' || !AU.ctx) return;
+  const now = AU.ctx.currentTime;
+  for (const m of FOL.need) {
+    if (FOL.got.has(m)) continue;
+    AU.note(m, now, 0.9, 0.45);
+    keyHl(m, true); setTimeout(() => keyHl(m, false), 1200);
+  }
+  FOL.timer = setTimeout(followHint, 4000);
 }
 function playOthers(o) {
   if (!AU.ctx) return;

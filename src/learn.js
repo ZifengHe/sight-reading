@@ -1352,7 +1352,7 @@ function learnStartPlay() {
   P.pendingPass = null; P.pendingCountIn = null; P.countIn = null;
   if (S.settings.scroll) flipTo(sb.ex);
   learnResetScore(sb.t0);
-  if (S.settings.follow && MIDI.connected) { LM._followFrom = sb.t0; S.cur = { ex: sb.ex, bar: sb.bi }; startFollow(); LM._followFrom = null; learnHudUpdate(); return; }
+  if (S.settings.follow && MIDI.connected) { LM._followFrom = sb.t0; S.cur = { ex: sb.ex, bar: sb.bi }; startFollow(); LM._followFrom = null; learnHudUpdate(); toast('等待模式：App 不出声，光标停着等你。按下谱上光标处的音，弹对了才往前走；3 秒没按，App 会弹一下这个音提示你', true); return; }
   P.mode = 'play';
   const now = AU.ctx.currentTime + 0.12; const k = spt(ex);
   const bts = sb.ts || ex.ts; const cnt = S.settings.countIn || 1;

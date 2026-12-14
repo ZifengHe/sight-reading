@@ -313,7 +313,7 @@ body.nomidi .midi{display:none!important}
   <ul>
     <li><b>回到分级练习</b>：学曲子时顶栏（手机上是左边栏）会出现蓝色的“↩ 分级练习”按钮，点它就回到原来的级别和上次练到的那一首。</li>
     <li><b>载入曲谱</b>：点“📖 学曲子 → 📂 载入曲谱文件”，选 MusicXML（.musicxml / .xml / .mxl）或 MIDI（.mid）文件。MuseScore 等打谱软件都能导出 MusicXML。曲谱只存在这台设备上。</li>
-    <li><b>学习计划（默认，推荐）</b>：App 把曲子切成每段 4 小节（约一句），按顺序安排好每一步，你只管按 ▶ 弹。每段：没学过的手先单手练（先听一遍示范 → 等待模式自己认音 → 动态速度），另一只手不出声、谱上画成浅色；再双手（等待模式 → 动态速度）；和前面学过的小节一样的手不再单独练。从第二段起每段和上一段连起来；每 4 段连成一大段；最后整首。<b>动态速度</b>：单手从 70%、双手从 60%（复习和连接从 80%）开始，连续弹对 2 遍就提速 10%，到 100% 再连续弹对 2 遍过关；错得太多（漏音加错音超过这一段音符数的 15%）马上降速 10%，只是小错不降，但连续 2 遍没弹对也降，最低 40%。单手没到原速时 App 弹这只手做示范，到原速后只有节拍器。等待模式需要 MIDI 键盘：你弹对了光标才往前走；没连 MIDI 时这一步改成 50% 慢速。手动调慢速度或换手，那一遍不计。练法里还可以选“上一步”“跳过这步”“从第 1 步重来”。</li>
+    <li><b>学习计划（默认，推荐）</b>：App 把曲子切成每段 4 小节（约一句），按顺序安排好每一步，你只管按 ▶ 弹。每段：没学过的手先单手练（先听一遍示范 → 等待模式自己认音 → 动态速度），另一只手不出声、谱上画成浅色；再双手（等待模式 → 动态速度）；和前面学过的小节一样的手不再单独练。从第二段起每段和上一段连起来；每 4 段连成一大段；最后整首。<b>动态速度</b>：单手从 70%、双手从 60%（复习和连接从 80%）开始，连续弹对 2 遍就提速 10%，到 100% 再连续弹对 2 遍过关；错得太多（漏音加错音超过这一段音符数的 15%）马上降速 10%，只是小错不降，但连续 2 遍没弹对也降，最低 40%。单手没到原速时 App 弹这只手做示范，到原速后只有节拍器。等待模式需要 MIDI 键盘：按 ▶ 后 App 不出声、光标停着等你，你弹对了光标才往前走；3 秒没按，App 会轻轻弹一下这个音，并在屏幕键盘上亮出来做提示；没连 MIDI 时这一步改成 50% 慢速。手动调慢速度或换手，那一遍不计。练法里还可以选“上一步”“跳过这步”“从第 1 步重来”。</li>
     <li><b>指法提示</b>：谱上的蓝色数字是手指（1 拇指 … 5 小指），右手写在上方、左手写在下方。只在需要的地方标：每段的第一个音，以及手要离开原位的地方（穿指、扩指、挪手）；没标的音按相邻手指顺着弹。原谱（MusicXML）自带指法时用原谱的，其余是 App 自动算的——能弹、但不一定是最顺手的，可以按自己的手改。不想看可以在面板里关掉“指法提示”。</li>
     <li><b>选范围</b>（自由循环、速度阶梯、从后往前时）：输入起止小节，或点“👆 在谱上点选范围”后在谱上点两下。范围会循环播放，每遍之间有一小节预备拍。</li>
     <li><b>速度阶梯</b>：从较慢的速度开始（例如 60%），连续弹对几遍（默认 3 遍）就自动加快 5%，一直到原速。</li>
@@ -2363,12 +2363,25 @@ function prepFollow() {
   FOL.need = new Set(); FOL.got = new Set();
   for (const e of o.evs) if (practiceHand(e.hand)) { e.notes.forEach((n) => { if (!n.tieStop) FOL.need.add(n.midi); }); if (e.el) e.el.classList.add('expect'); }
   updateStatus(o.bar);
+  if (FOL.need.size && LM.active) FOL.timer = setTimeout(followHint, 3000);
   if (!FOL.need.size) {
     playOthers(o);
     const nx = S.ons[FOL.idx + 1];
     const gap = nx ? Math.min(2, (nx.t0 - o.t0) / factor()) : 0.5;
     FOL.timer = setTimeout(() => { FOL.idx++; prepFollow(); }, gap * 1000);
   }
+}
+// 学曲子的等待模式：3 秒没按对，App 轻轻弹一下还没按的音，并在屏幕键盘上亮出来；之后每 4 秒再提示一次
+function followHint() {
+  FOL.timer = null;
+  if (!P.playing || P.mode !== 'follow' || !AU.ctx) return;
+  const now = AU.ctx.currentTime;
+  for (const m of FOL.need) {
+    if (FOL.got.has(m)) continue;
+    AU.note(m, now, 0.9, 0.45);
+    keyHl(m, true); setTimeout(() => keyHl(m, false), 1200);
+  }
+  FOL.timer = setTimeout(followHint, 4000);
 }
 function playOthers(o) {
   if (!AU.ctx) return;
@@ -4020,7 +4033,7 @@ function learnStartPlay() {
   P.pendingPass = null; P.pendingCountIn = null; P.countIn = null;
   if (S.settings.scroll) flipTo(sb.ex);
   learnResetScore(sb.t0);
-  if (S.settings.follow && MIDI.connected) { LM._followFrom = sb.t0; S.cur = { ex: sb.ex, bar: sb.bi }; startFollow(); LM._followFrom = null; learnHudUpdate(); return; }
+  if (S.settings.follow && MIDI.connected) { LM._followFrom = sb.t0; S.cur = { ex: sb.ex, bar: sb.bi }; startFollow(); LM._followFrom = null; learnHudUpdate(); toast('等待模式：App 不出声，光标停着等你。按下谱上光标处的音，弹对了才往前走；3 秒没按，App 会弹一下这个音提示你', true); return; }
   P.mode = 'play';
   const now = AU.ctx.currentTime + 0.12; const k = spt(ex);
   const bts = sb.ts || ex.ts; const cnt = S.settings.countIn || 1;
