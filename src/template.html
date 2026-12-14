@@ -262,10 +262,8 @@ body.nomidi .midi{display:none!important}
       <div id="lLog" class="lnote lneed"></div>
       <button id="lClear" class="lneed">清除这首的记录</button>
       <span class="lbreak"></span>
-      <div class="lnote"><b>🎵 POP909 曲库</b>：909 首华语流行歌的钢琴编配（右手旋律、左手伴奏），点歌名就载入。谱面来自 POP909-CL（校正过小节线和调号，MIT 许可），速度取自原版 POP909 数据集（music-x-lab，MIT 许可）；点歌时从它们的 GitHub 下载，需要能上网。勾上“C 调简化版”再点歌，会把这首歌移到 C 调、右手只留主旋律（节奏归到八分音符）、左手每小节一两个低音。</div>
-      <input id="lSearch" type="search" placeholder="搜歌名或歌手，例如 邓丽君" autocomplete="off">
-      <label><input type="checkbox" id="lSimple"> C 调简化版（右手只弹主旋律，左手每小节一两个低音）</label>
-      <div id="lPop" class="lpop"></div>
+      <div class="lnote"><b>🎵 铁血丹心</b>：先练过渡版（左手和原谱一样，右手只弹主旋律的单音），再练原谱。第一次在一台设备上打开要用带密钥的链接，之后点这里就行。</div>
+      <div id="lPop" class="lpop"><button data-e="ad4373580688f045">铁血丹心<small> · 过渡版（右手单音）</small></button><button data-e="4bc2d13ef18c633f">铁血丹心<small> · 原谱</small></button></div>
     </div>
   </div>
 </header>
@@ -322,7 +320,7 @@ body.nomidi .midi{display:none!important}
     <li><b>从后往前</b>：先练范围的最后一两小节，过关后自动往前加一段，越往后越熟，每次都完整弹到结尾。</li>
     <li><b>判断“弹对”</b>：连上 MIDI 键盘时自动判断（60 个音以内：没有漏音、错音不超过 1 个；更长的段落每 60 个音允许错 1 个）；没有 MIDI 时，自己觉得弹对了就点“✓ 这遍弹对了”。</li>
     <li><b>易错小节</b>：每遍的对错按小节累计，越常错的小节底色越红，下次先练那几小节。“我弹”选右手或左手就是分手练习，另一只手由电脑弹。</li>
-    <li><b>每首曲子一个链接</b>：打开一首曲子后点“🔗 这首曲子的链接”，把链接发给自己（微信、iMessage 都行），在 iPhone 上用 MIDIWeb Browser 打开就直接进入这首曲子，不用再传文件。曲库里的歌链接很短；自己的曲谱交给 Claude 加密上传后也是短链接（密钥只在链接里），否则整份压缩在链接里，链接较长。只发给自己。</li>
+    <li><b>每首曲子一个链接</b>：打开一首曲子后点“🔗 这首曲子的链接”，把链接发给自己（微信、iMessage 都行），在 iPhone 上用 MIDIWeb Browser 打开就直接进入这首曲子，不用再传文件。自己的曲谱交给 Claude 加密上传后是短链接（密钥只在链接里），否则整份压缩在链接里，链接较长。只发给自己。</li>
     <li>有反复记号的曲子（包括 D.C.、D.S.、Fine、Coda）会按演奏顺序展开，小节号按展开后的顺序编。</li>
   </ul>
   <h3>快捷键</h3>

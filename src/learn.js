@@ -1635,7 +1635,6 @@ async function learnLoadBytes(u8, fileName, forceName) {
 function fnv32(u8) { let h = 2166136261 >>> 0; for (let i = 0; i < u8.length; i++) { h ^= u8[i]; h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); }
 
 /* ---------------- 每首曲子一个链接 ----------------
- * #pop=526        POP909 曲库里的歌：链接里只有编号，打开时从数据集下载
  * #z=…&n=名字      自己的曲谱：整份谱压缩后放在链接的 # 后面。# 后面的内容浏览器不会发给服务器，
  *                 所以谱子不会上传到任何地方；但拿到链接的人都能打开，只发给自己。 */
 function b64urlToBytes(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
@@ -1649,8 +1648,11 @@ function isSongLink(h) { return /^#?(pop|z|s|e)=/.test(h || ''); }
 async function fetchEncryptedScore(id, k) {
   if (!/^[0-9a-f]{8,32}$/.test(id)) throw new Error('链接不完整');
   if (!(window.crypto && crypto.subtle)) throw new Error('这个浏览器不支持解密');
-  const r = await fetch(new URL(`scores/${id}.bin`, location.href));
-  if (!r.ok) throw new Error('找不到曲谱（HTTP ' + r.status + '）');
+  let r = null;
+  for (const u of [new URL(`scores/${id}.bin`, location.href).href, `https://zifenghe.github.io/sight-reading/scores/${id}.bin`]) {
+    try { r = await fetch(u); if (r.ok) break; } catch (e) { r = null; }
+  }
+  if (!r || !r.ok) throw new Error('找不到曲谱' + (r ? '（HTTP ' + r.status + '）' : '（取不到文件）'));
   const buf = new Uint8Array(await r.arrayBuffer());
   const key = await crypto.subtle.importKey('raw', b64urlToBytes(k), 'AES-GCM', false, ['decrypt']);
   let pt;
@@ -1663,8 +1665,8 @@ async function learnFromLink(h) {
   $('loading').classList.add('show');
   try {
     let r;
-    if (q.has('pop')) r = await pop909Load(+q.get('pop'), q.get('c') === '1');
-    else if (q.has('e')) {
+    if (q.has('pop')) throw new Error('POP909 曲库已经移除');
+    if (q.has('e')) {
       r = await learnLoadBytes(await fetchEncryptedScore(q.get('e'), q.get('k') || ''), 'score');
       const list = pieceList(); const ent = list.find((p) => p.id === r.id);
       if (ent) { ent.link = `#e=${q.get('e')}&k=${q.get('k')}`; lsSet('sr.pieces', list); }
@@ -1682,7 +1684,6 @@ async function learnMakeLink() {
   if (!LM.id) return null;
   const base = location.origin + location.pathname;
   const ent = pieceList().find((p) => p.id === LM.id);
-  if (ent && ent.pop) return { url: `${base}#pop=${ent.pop}${ent.simple ? '&c=1' : ''}`, private: false };
   if (ent && ent.link) return { url: base + ent.link, private: true, short: true };
   const rec = await IDB.get('piece:' + LM.id); if (!rec) return null;
   const u8 = rec.kind === 'xml' ? new TextEncoder().encode(rec.data) : rec.data;
@@ -1691,43 +1692,24 @@ async function learnMakeLink() {
   return { url: z ? `${base}#z=${bytesToB64url(z)}&n=${nm}` : `${base}#s=${bytesToB64url(u8)}&n=${nm}`, private: true };
 }
 
-/* ---------------- POP909 曲库 ---------------- */
-const POP909 = POP909_LIST.split('\n').map((l) => { const [id, name, artist, ef] = l.split('|'); return { id: +id, name, artist, E: +ef[0], F: +ef[1] }; });
-// 默认显示的老歌
-const POP909_PICK = [526, 640, 905, 898, 428, 124, 222, 26, 879, 687, 171, 385, 72, 176, 497, 269, 22, 513, 387, 141, 17, 536, 198, 882, 560, 277, 515, 482, 444, 107, 583, 591, 791, 114, 762, 346];
-function pop909Render(q) {
-  q = (q || '').trim().toLowerCase();
-  const list = q ? POP909.filter((x) => (x.name + ' ' + x.artist).toLowerCase().includes(q)).slice(0, 60) : POP909_PICK.map((id) => POP909[id - 1]).filter(Boolean);
-  const sm = $('lSimple') && $('lSimple').checked;
-  // 用户点名要的简化版：不用勾选，直接放在最前面
-  const pin = q || sm ? '' : `<button data-pop="898" data-simple="1">在水一方<small> · C调简化版</small></button>`;
-  $('lPop').innerHTML = list.length ? pin + list.map((x) => `<button data-pop="${x.id}">${escHtml(x.name)}<small> · ${sm ? 'C调简化版' : escHtml(x.artist)}</small></button>`).join('') : '<span class="muted">没有找到</span>';
+/* ---------------- 内置曲目：只有《铁血丹心》 ----------------
+ * 仓库里只有密文，密钥不在页面里：第一次在一台设备上打开要用带密钥的链接（或把链接粘贴进来），之后就留在这台设备上 */
+async function builtinOpen(eid) {
+  const ent = pieceList().find((p) => p.link && p.link.startsWith(`#e=${eid}&`));
+  if (ent && (await IDB.get('piece:' + ent.id))) { await learnEnter(ent.id); return; }
+  const t = prompt('第一次在这台设备上打开这首曲子：请把它的链接粘贴到这里（链接里带着解密用的密钥）');
+  if (!t) return;
+  const m = /#(e=[0-9a-f]+&k=[\w-]+)/.exec(t.trim());
+  if (!m || !m[1].startsWith(`e=${eid}&`)) { toast('这不是这首曲子的链接'); return; }
+  await learnFromLink('#' + m[1]);
 }
-async function pop909Load(id, simple) {
-  simple = !!simple;
-  const meta = POP909[id - 1]; if (!meta) throw new Error('编号不对');
-  const name = simple ? `${meta.name}（C调简化版）` : `${meta.name}（${meta.artist}）`;
-  const have = pieceList().find((p) => p.pop === id && !!p.simple === simple);
-  if (have) return { id: have.id, name: have.name, n: have.bars, existed: true };
-  const n3 = String(id).padStart(3, '0');
-  const base = `https://raw.githubusercontent.com/music-x-lab/POP909-Dataset/master/POP909/${n3}/`;
-  const cl = `https://raw.githubusercontent.com/AndyWeasley2004/POP909-CL-Dataset/main/POP909_processed/${n3}.mid`;
-  let mid, beat, kind = 'pop909cl';
-  try {
-    // 谱面优先用 POP909-CL（校正过小节线、拍号、调号）；它缺的几首用原版
-    const [r1, r2] = await Promise.all([fetch(cl), fetch(base + 'beat_midi.txt')]);
-    if (!r2.ok) throw new Error('HTTP ' + r2.status);
-    beat = await r2.text();
-    if (r1.ok) mid = new Uint8Array(await r1.arrayBuffer());
-    else { kind = 'pop909'; const r3 = await fetch(base + n3 + '.mid'); if (!r3.ok) throw new Error('HTTP ' + r3.status); mid = new Uint8Array(await r3.arrayBuffer()); }
-  } catch (e) { throw new Error('下载失败（需要能上网）：' + e.message); }
-  const rec = { kind, data: mid, beat, name, E: meta.E, F: meta.F, simple: simple && kind === 'pop909cl' };
-  if (simple && !rec.simple) throw new Error('这首歌没有校正过的谱面，做不了简化版');
-  const piece = kind === 'pop909cl' ? pop909clToPiece(parseMidi(mid), beat, rec) : pop909ToPiece(parseMidi(mid), beat, rec);
-  const pid = 'p' + Date.now().toString(36);
-  await IDB.put('piece:' + pid, rec);
-  const list = pieceList(); list.unshift({ id: pid, name, kind: 'pop909', pop: id, simple, bars: piece.bars.length, added: today() }); lsSet('sr.pieces', list);
-  return { id: pid, name, n: piece.bars.length };
+// 用户只练《铁血丹心》（2026-12）：把这台设备上存的其他曲子清掉，只做一次；练习记录不删
+async function learnPurgeOthers() {
+  if (lsGet('sr.onlyTxdx', 0)) return;
+  const list = pieceList();
+  const keep = list.filter((p) => /铁血丹心/.test(p.name) && !/C调简化版/.test(p.name));
+  for (const p of list) if (!keep.includes(p)) { try { await IDB.del('piece:' + p.id); } catch (e) { } }
+  lsSet('sr.pieces', keep); lsSet('sr.onlyTxdx', 1);
 }
 
 /* ---------------- 界面 ---------------- */
@@ -1774,18 +1756,9 @@ function learnInitUI() {
     finally { $('loading').classList.remove('show'); }
   };
   $('lPiece').onchange = async (e) => { if (e.target.value) await learnEnter(e.target.value); };
-  pop909Render('');
-  $('lSearch').oninput = (e) => pop909Render(e.target.value);
-  $('lSimple').onchange = () => pop909Render($('lSearch').value);
   $('lPop').onclick = async (e) => {
-    const btn = e.target.closest('button[data-pop]'); if (!btn) return;
-    try {
-      $('loading').classList.add('show');
-      const r = await pop909Load(+btn.dataset.pop, btn.dataset.simple === '1' || $('lSimple').checked);
-      toast(r.existed ? `打开《${r.name}》` : `已载入《${r.name}》，共 ${r.n} 小节`);
-      await learnEnter(r.id);
-    } catch (er) { toast('载入失败：' + er.message); console.error(er); }
-    finally { $('loading').classList.remove('show'); }
+    const btn = e.target.closest('button[data-e]'); if (!btn) return;
+    try { await builtinOpen(btn.dataset.e); } catch (er) { toast('打不开：' + er.message); console.error(er); }
   };
   $('lOpen').onclick = async () => { const id = $('lPiece').value; if (id) await learnEnter(id); };
   $('lDel').onclick = async () => {
@@ -1840,6 +1813,7 @@ function learnInitUI() {
 // 速度：学曲子时单独记（不影响视奏练习的速度）
 function learnOnSpeed(v) { if (!LM.active || !LM.data) return; if (LM.data.method === 'ladder') LM.data.ladder.speed = v; else LM.data.speed = v; learnSave(); learnHudUpdate(); }
 async function learnRestore(initHash) {
+  await learnPurgeOthers();
   learnUpdatePanel();
   if (isSongLink(initHash) && (await learnFromLink(initHash))) return;
   if (lsGet('sr.mode', 'sight') !== 'learn') return;
