@@ -1951,7 +1951,7 @@ function hud() {
   if (!MIDI.connected) { el.innerHTML = `<span>${LM.hud}</span>`; el.classList.add('on'); return; }   // 学曲子模式、没连 MIDI：只显示练习进度
   if (HUD.note && performance.now() - HUD.noteT < 1500) parts.push('🎹 ' + HUD.note); else parts.push('🎹');
   const sc = SC[scKey()];
-  if (P.playing && sc && sc.exp.length) parts.push(`✓${sc.hit} ✗${sc.miss} 错${sc.wrong}` + (sc.short ? ` 抬早${sc.short}` : ''));
+  if (P.playing && sc && sc.exp.length) parts.push(`✓${sc.hit} ✗${sc.miss} 错${sc.wrong}` + (sc.short ? ` 抬早${sc.short}` : '') + (P.mode === 'follow' && sc.tim && sc.tim.length ? ` 节拍✗${sc.tbad}` : ''));
   else if (!P.playing) parts.push('按 ▶ 播放后跟着弹');
   if (LM.active && LM.hud) parts.push(LM.hud);
   else if (HUD.last) parts.push(HUD.last);
@@ -2080,7 +2080,7 @@ function prepFollow() {
     if (!S.settings.cont) { S.cur = { ex: o.ex, bar: 0 }; stopPlay(false); return; }
     P.curEx = o.ex; resetScore(o.ex);
   }
-  FOL.need = followNeedOf(o); FOL.got = new Set();
+  FOL.need = followNeedOf(o); FOL.got = new Set(); FOL.t1 = null;
   for (const e of o.evs) if (practiceHand(e.hand) && e.el) e.el.classList.add('expect');
   updateStatus(o.bar);
   if (FOL.need.size && LM.active) FOL.timer = setTimeout(followHint, 3000);
@@ -2136,10 +2136,18 @@ function followNote(m) {
     }
   }
   if (FOL.need.has(m)) {
+    if (!FOL.got.size) FOL.t1 = performance.now() / 1000;   // 这个起音点按下第一个键的时刻（和弦按得不齐也从第一个算）
     FOL.got.add(m); toastUnstick();
     if ([...FOL.need].every((x) => FOL.got.has(x))) {
       const o = S.ons[FOL.idx];
-      for (const e of o.evs) if (practiceHand(e.hand) && e.el) { e.el.classList.remove('expect'); e.el.classList.add('hit'); }
+      // 学曲子按原速判节拍：和上一个起音点隔的时间与谱上（原速）差太多，这个音画成橙色
+      let late = false;
+      if (sc && sc.tim && LM.active && learnTimed()) {
+        const p = sc.tim[sc.tim.length - 1];
+        if (p) { const exp = o.t0 - p.t0; late = Math.abs(FOL.t1 - p.at - exp) > timTol(exp); if (late) sc.tbad++; }
+        sc.tim.push({ t0: o.t0, at: FOL.t1 });
+      }
+      for (const e of o.evs) if (practiceHand(e.hand) && e.el) { e.el.classList.remove('expect'); e.el.classList.add(late ? 'early' : 'hit'); }
       if (sc) { sc.hit += FOL.need.size; const bs = barStat(sc, o.bar); if (bs) { bs.exp += FOL.need.size; bs.hit += FOL.need.size; } }
       playOthers(o);
       FOL.idx++; prepFollow();
