@@ -88,6 +88,8 @@ body:not(.learning) #bBack{display:none!important}
 .ex-no .lv{color:#7a4b12}
 .ex-no small{font-weight:400;color:var(--muted)}
 .ex-title{color:#7a4b12;font-weight:600}
+.ex-feel{margin:5px 0 0;padding:5px 10px;border-left:3px solid #c9a15a;background:#fbf7ee;border-radius:0 6px 6px 0;color:#4b463d;font-size:13.5px;line-height:1.55;cursor:pointer}
+.ex-feel b{color:#7a4b12;margin-right:8px}
 .tag{font-size:12px;padding:1px 8px;border-radius:999px;background:#f1ece1;color:#5f5a50;border:1px solid #e6dfcf}
 .ex-score{margin-left:auto;color:var(--ok);font-weight:600}
 .system{position:relative;transition:opacity .5s;cursor:pointer;line-height:0}
@@ -168,6 +170,7 @@ body.nomidi .midi{display:none!important}
   .tag{font-size:11px;padding:0 6px}
   .lvl-banner{flex-wrap:nowrap;white-space:nowrap;overflow:hidden;margin:0 0 3px;padding:2px 8px;font-size:12px}
   .lvl-banner b{font-size:14px}
+  .ex-feel{margin:2px 0 0;padding:1px 8px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .lvl-banner span:last-child{overflow:hidden;text-overflow:ellipsis}
   #kbd{height:calc(56px + env(safe-area-inset-bottom))}
   #midiHud.on{display:flex;flex-direction:column;grid-column:span 2;gap:4px;font-size:12px;line-height:1.35;text-align:center;white-space:normal;margin-top:6px}
@@ -275,7 +278,7 @@ body.nomidi .midi{display:none!important}
 <div id="help"><div class="card">
   <button class="close">关闭</button>
   <h2>怎么用它练视奏</h2>
-  <p>整页是一条连续的乐谱：最前面是<b>节奏</b>级（右手只弹 G、左手只弹 C，只练节奏，从全音符慢速到十六分音符、三连音、两手不同节奏）和<b>基础和弦</b>级（左手弹三个音的和弦、右手弹旋律，从 C 和弦开始，加 G7、F，再换调，和弦名写在谱上），然后从<b>入门</b>（中央C五指位置）开始，经过<b>一级到十级</b>，每级 198 首（共 2574 首），难度一首一首往上加。每一级各自记住上次练到第几首，换级别或下次打开时回到那一首。每首练习单独占一屏（两行），弹的时候谱面不动，弹完自动翻到下一首。每次打开都会重新谱写一套<b>从没见过的新谱</b>（视奏要练的就是“第一次看到”）。“设置”里显示的“谱号”可以记下来：网址后面加 <code>#谱号</code>（例如 <code>sight_reading.html#2024</code>）就能找回同一套；点“换一套新谱”则重新谱写全部练习。</p>
+  <p>整页是一条连续的乐谱：最前面是<b>节奏</b>级（右手只弹 G、左手只弹 C，只练节奏，从全音符慢速到十六分音符、三连音、两手不同节奏）和<b>基础和弦</b>级（左手弹三个音的和弦、右手弹旋律，从 C 和弦开始，加 G7、F，再换调，和弦名写在谱上），再是<b>感受和弦进行</b>级（22 种常见的和弦进行，每种 9 首：先柱式和弦慢弹，再换音型、换调、换拍子；每首标题写出级数，下面一行是这个进行通常被怎样形容——感受因人而异，写的是乐理书和流行音乐教学里常见的说法，不是标准答案；手机上这行只显示开头，点一下看全文），然后从<b>入门</b>（中央C五指位置）开始，经过<b>一级到十级</b>，每级 198 首（共 2772 首），难度一首一首往上加。每一级各自记住上次练到第几首，换级别或下次打开时回到那一首。每首练习单独占一屏（两行），弹的时候谱面不动，弹完自动翻到下一首。每次打开都会重新谱写一套<b>从没见过的新谱</b>（视奏要练的就是“第一次看到”）。“设置”里显示的“谱号”可以记下来：网址后面加 <code>#谱号</code>（例如 <code>sight_reading.html#2024</code>）就能找回同一套；点“换一套新谱”则重新谱写全部练习。</p>
   <h3>进入心流的方法</h3>
   <ul>
     <li><b>选一个“刚好有点难”的级别</b>：能弹对 80%–90% 就是最合适的难度。太轻松就往后跳，太吃力就退一级或把速度调慢。</li>

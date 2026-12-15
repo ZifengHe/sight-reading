@@ -88,6 +88,8 @@ body:not(.learning) #bBack{display:none!important}
 .ex-no .lv{color:#7a4b12}
 .ex-no small{font-weight:400;color:var(--muted)}
 .ex-title{color:#7a4b12;font-weight:600}
+.ex-feel{margin:5px 0 0;padding:5px 10px;border-left:3px solid #c9a15a;background:#fbf7ee;border-radius:0 6px 6px 0;color:#4b463d;font-size:13.5px;line-height:1.55;cursor:pointer}
+.ex-feel b{color:#7a4b12;margin-right:8px}
 .tag{font-size:12px;padding:1px 8px;border-radius:999px;background:#f1ece1;color:#5f5a50;border:1px solid #e6dfcf}
 .ex-score{margin-left:auto;color:var(--ok);font-weight:600}
 .system{position:relative;transition:opacity .5s;cursor:pointer;line-height:0}
@@ -168,6 +170,7 @@ body.nomidi .midi{display:none!important}
   .tag{font-size:11px;padding:0 6px}
   .lvl-banner{flex-wrap:nowrap;white-space:nowrap;overflow:hidden;margin:0 0 3px;padding:2px 8px;font-size:12px}
   .lvl-banner b{font-size:14px}
+  .ex-feel{margin:2px 0 0;padding:1px 8px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .lvl-banner span:last-child{overflow:hidden;text-overflow:ellipsis}
   #kbd{height:calc(56px + env(safe-area-inset-bottom))}
   #midiHud.on{display:flex;flex-direction:column;grid-column:span 2;gap:4px;font-size:12px;line-height:1.35;text-align:center;white-space:normal;margin-top:6px}
@@ -275,7 +278,7 @@ body.nomidi .midi{display:none!important}
 <div id="help"><div class="card">
   <button class="close">关闭</button>
   <h2>怎么用它练视奏</h2>
-  <p>整页是一条连续的乐谱：最前面是<b>节奏</b>级（右手只弹 G、左手只弹 C，只练节奏，从全音符慢速到十六分音符、三连音、两手不同节奏）和<b>基础和弦</b>级（左手弹三个音的和弦、右手弹旋律，从 C 和弦开始，加 G7、F，再换调，和弦名写在谱上），然后从<b>入门</b>（中央C五指位置）开始，经过<b>一级到十级</b>，每级 198 首（共 2574 首），难度一首一首往上加。每一级各自记住上次练到第几首，换级别或下次打开时回到那一首。每首练习单独占一屏（两行），弹的时候谱面不动，弹完自动翻到下一首。每次打开都会重新谱写一套<b>从没见过的新谱</b>（视奏要练的就是“第一次看到”）。“设置”里显示的“谱号”可以记下来：网址后面加 <code>#谱号</code>（例如 <code>sight_reading.html#2024</code>）就能找回同一套；点“换一套新谱”则重新谱写全部练习。</p>
+  <p>整页是一条连续的乐谱：最前面是<b>节奏</b>级（右手只弹 G、左手只弹 C，只练节奏，从全音符慢速到十六分音符、三连音、两手不同节奏）和<b>基础和弦</b>级（左手弹三个音的和弦、右手弹旋律，从 C 和弦开始，加 G7、F，再换调，和弦名写在谱上），再是<b>感受和弦进行</b>级（22 种常见的和弦进行，每种 9 首：先柱式和弦慢弹，再换音型、换调、换拍子；每首标题写出级数，下面一行是这个进行通常被怎样形容——感受因人而异，写的是乐理书和流行音乐教学里常见的说法，不是标准答案；手机上这行只显示开头，点一下看全文），然后从<b>入门</b>（中央C五指位置）开始，经过<b>一级到十级</b>，每级 198 首（共 2772 首），难度一首一首往上加。每一级各自记住上次练到第几首，换级别或下次打开时回到那一首。每首练习单独占一屏（两行），弹的时候谱面不动，弹完自动翻到下一首。每次打开都会重新谱写一套<b>从没见过的新谱</b>（视奏要练的就是“第一次看到”）。“设置”里显示的“谱号”可以记下来：网址后面加 <code>#谱号</code>（例如 <code>sight_reading.html#2024</code>）就能找回同一套；点“换一套新谱”则重新谱写全部练习。</p>
   <h3>进入心流的方法</h3>
   <ul>
     <li><b>选一个“刚好有点难”的级别</b>：能弹对 80%–90% 就是最合适的难度。太轻松就往后跳，太吃力就退一级或把速度调慢。</li>
@@ -405,7 +408,7 @@ function makeKey(name) {
 const semiPc = (key, pc, chrom) => { const d = key.t4 + pc; return midiOf(d, key.sig[mod(d, 7)] + chrom); };
 
 /* ======================= 和弦 ======================= */
-const ROMAN_M = { I: [0, 'M'], ii: [1, 'm'], iii: [2, 'm'], IV: [3, 'M'], V: [4, 'M'], V7: [4, '7'], vi: [5, 'm'], viio: [6, 'd'], iv: [3, 'm'] };
+const ROMAN_M = { I: [0, 'M'], ii: [1, 'm'], iii: [2, 'm'], IV: [3, 'M'], V: [4, 'M'], V7: [4, '7'], vi: [5, 'm'], viio: [6, 'd'], iv: [3, 'm'], bVII: [6, 'M', -1], III: [2, 'M'] };
 const ROMAN_m = { i: [0, 'm'], iio: [1, 'd'], III: [2, 'M'], iv: [3, 'm'], V: [4, 'M'], V7: [4, '7'], VI: [5, 'M'], VII: [6, 'M'], viio: [6, 'd', 1] };
 function makeChord(key, rootPc, q, rootChrom, sym) {
   const pcs = [rootPc, rootPc + 2, rootPc + 4];
@@ -877,7 +880,7 @@ function respell(d, a) {
   const d2 = d + Math.sign(a);
   return { d: d2, a: midi - midiOf(d2, 0), midi };
 }
-function levelOf(li) { return LEVELS[li + 2]; }   // 谱曲用的级别编号从“入门”= 0 算起；LEVELS[0] 是节奏级、LEVELS[1] 是基础和弦级
+function levelOf(li) { return LEVELS[li + 3]; }   // 谱曲用的级别编号从“入门”= 0 算起；LEVELS[0] 是节奏级、LEVELS[1] 是基础和弦级、LEVELS[2] 是感受和弦进行
 function pickKeyFor(L, p, li) {
   const ws = L.keys.map((k) => {
     const f = Math.abs(KEY_DEFS[k][3]);
@@ -1375,6 +1378,64 @@ function genChords(ei, seed) {
   return genExercise(0, ei, seed, undefined, CL);
 }
 
+/* ======================= 感受和弦进行 =======================
+ * 22 种常见的和弦进行，每种 9 首（一共 198 首）：同一个进行先用最简单的柱式和弦慢慢弹，再换音型、换调、换拍子，
+ * 让耳朵记住的是“进行”本身而不是某一个调。每首标题写出级数（I、V、vi…），下面一行是这个进行通常被怎样形容。
+ * 感受因人而异：这里写的是乐理书和流行音乐教学里常见的说法，不是标准答案。 */
+LEVELS.splice(2, 0, { name: '感受和弦进行', en: 'Feel the Progressions', feel: true, desc: '22 种常见和弦进行，每种 9 首：先柱式和弦慢弹，再换音型、换调、换拍子 · 每首写出级数和通常的感受说法（感受因人而异，这里是常见说法，不是标准答案）' });
+const FEEL_PROGS = [
+  { n: '三个基本和弦', r: 'I – IV – V7 – I', p: 'I IV V7 I I IV V7 I', f: '最基本的“在家 → 出门 → 想回家 → 到家”。I 稳定，IV 像走出去、变开阔，V7 最紧张、最想回 I。明朗、完整、踏实，儿歌、民谣、圣诗里最常见。' },
+  { n: '变格进行（阿门）', r: 'I – IV – I – IV', p: 'I IV I IV I IV I I', f: 'IV 回到 I 没有 V 那种紧张，像轻轻叹一口气再放下。通常形容为平和、宽厚、安宁；圣诗结尾唱“阿门”用的就是 IV → I。' },
+  { n: '流行“万能”进行', r: 'I – V – vi – IV', p: 'I V vi IV I V vi IV', f: '流行歌里用得最多的四个和弦（《Let It Be》的主歌就是）。从明亮的 I 出发，中途在 vi 暗一下，又被 IV 托起来。通常形容为开阔、温暖、有希望、带一点感伤。' },
+  { n: '50 年代进行', r: 'I – vi – IV – V7', p: 'I vi IV V7 I vi IV V7', f: '上世纪五六十年代情歌的招牌（《Stand by Me》）。通常形容为怀旧、甜蜜、单纯，像老电影里的舞会。最后的 V 把你推回开头，可以一直转下去。' },
+  { n: '循环进行', r: 'I – vi – ii – V7', p: 'I vi ii V7 I vi ii V7', f: '和 50 年代进行只差一个和弦：IV 换成 ii。根音一路按五度往下落（vi → ii → V → I），听起来更顺、更“滚动”。通常形容为轻快、俏皮、有爵士味。' },
+  { n: '五度圈回家', r: 'vi – ii – V7 – I', p: 'vi ii V7 I vi ii V7 I', f: '从小和弦出发，每一步根音都下落五度，最后落在 I。通常形容为顺理成章、一步步解开、终于放下——从忧愁走到明朗。' },
+  { n: '二五一', r: 'ii – V7 – I', p: 'ii V7 I I ii V7 I I', f: '爵士里最核心的进行：准备（ii）→ 紧张（V）→ 解决（I）。通常形容为圆满、顺滑、“答案揭晓”。几乎所有爵士标准曲都由一串二五一组成。' },
+  { n: '阻碍终止', r: 'I – IV – V7 – vi', p: 'I IV V7 vi I IV V7 I', f: '耳朵等着 V 回到 I，结果落到了 vi：像一句话没说完，或者门打开了却不是你以为的那间屋。通常形容为意外、失落、悬着。这里第一遍落在 vi，第二遍才真正回到 I，对比着听。' },
+  { n: '温柔上行', r: 'I – iii – IV – V7', p: 'I iii IV V7 I iii IV V7', f: 'iii 和 I 有两个音相同，所以第一步变化很轻，像光线暗了一点点；然后 IV、V 一级一级往上走。通常形容为温柔、抒情、慢慢升起的期待。' },
+  { n: '明亮推进', r: 'I – IV – vi – V', p: 'I IV vi V I IV vi V', f: '“万能进行”的同一组和弦换了顺序：先去 IV 打开，再到 vi 暗一下，最后停在 V 上等着重新开始。通常形容为明亮、向前、带一点不安定，近年流行歌里很常见。' },
+  { n: '从 IV 开始', r: 'IV – I – V – vi', p: 'IV I V vi IV I V vi', f: '还是那四个和弦，但不从 I 开始、也不在 I 结束，所以一直“不落地”。通常形容为漂浮、开放、向往、没有说完。' },
+  { n: '王道进行', r: 'IV – V – iii – vi', p: 'IV V iii vi IV V iii vi', f: '日本流行音乐里出现极多，所以叫“王道”。前两个大和弦往上推，却没有回到 I，而是落到小和弦 iii、vi。通常形容为甜里带苦、青春、明亮地感伤。' },
+  { n: '卡农进行', r: 'I – V – vi – iii – IV – I – IV – V', p: 'I V vi iii IV I IV V', f: '出自帕赫贝尔的《卡农》。低音一步一步往下走，再绕回来。通常形容为温暖、庄重、绵延不断、有仪式感——所以婚礼上常用。' },
+  { n: '降七级（摇滚味）', r: 'I – ♭VII – IV – I', p: 'I bVII IV I I bVII IV I', f: '♭VII 是调外的和弦（C 大调里的降 B）。没有 V 那种“必须回家”的拉力，听起来更松、更野。通常形容为豪放、洒脱、阳光里带点粗粝——《Hey Jude》结尾大合唱那一段就是。' },
+  { n: '小下属', r: 'I – IV – iv – I', p: 'I IV iv I I IV iv I', f: 'IV 变成小和弦 iv（只降了一个音），像笑容里忽然闪过一点心酸。通常形容为怀旧、惆怅、甜蜜的叹息；老歌和电影配乐的结尾常用。' },
+  { n: '大三级的冲击', r: 'I – III – IV – iv', p: 'I III IV iv I III IV iv', f: 'III 是调外的大和弦，第二个和弦一出来就“拧”了一下；后面 IV 再变成小的 iv。通常形容为挣扎、忧郁、渴望又自我怀疑——Radiohead 的《Creep》整首就是这四个和弦。' },
+  { n: '小调的基本进行', m: 1, r: 'i – iv – V7 – i', p: 'i iv V7 i i iv V7 i', f: '和“三个基本和弦”是同一个骨架，换到小调：i、iv 都是小和弦，只有 V 是大的。通常形容为严肃、忧郁、古典、庄重。' },
+  { n: '小调“史诗”进行', m: 1, r: 'i – VI – III – VII', p: 'i VI III VII i VI III VII', f: '和“万能进行”是同一组和弦，但从小和弦开始、以小调为家（大调里写作 vi – IV – I – V）。通常形容为悲壮、激昂、有史诗感，摇滚和影视配乐的副歌里很多。' },
+  { n: '安达卢西亚终止', m: 1, r: 'i – VII – VI – V', p: 'i VII VI V i VII VI V', f: '低音一级一级往下走四个音，最后停在大和弦 V 上。西班牙弗拉门戈的招牌。通常形容为热烈、宿命、异域、带着紧张的骄傲。《Hit the Road Jack》也是这个进行。' },
+  { n: '小调摇摆', m: 1, r: 'i – VII – VI – VII', p: 'i VII VI VII i VII VI VII', f: '只在三个相邻的和弦之间下去又上来，没有 V 的强烈拉力。通常形容为冷峻、坚定、一直在路上——《All Along the Watchtower》。' },
+  { n: '小调的胜利', m: 1, r: 'i – VI – VII – i', p: 'i VI VII i i VI VII i', f: 'VI、VII 两个大和弦一级一级往上推，再落回小和弦 i。通常形容为英雄、壮阔、出征或凯旋，游戏和电影配乐里很常见。' },
+  { n: '秋叶进行', m: 1, r: 'iv – VII – III – VI – ii° – V7 – i', p: 'iv VII III VI iio V7 i i', f: '根音一路按五度下落，先经过明亮的关系大调（III），再落回小调。出自爵士标准曲《秋叶》。通常形容为流动、优雅、秋天般的感伤。' },
+];
+// 每种进行的 9 首：[调（大调, 小调）, 拍子, 左手音型, 右手节奏档]
+const FEEL_VARS = [
+  ['C', 'Am', '4/4', 'chord', 0], ['C', 'Am', '4/4', 'chord2', 1], ['C', 'Am', '4/4', 'chordBroken', 1],
+  ['G', 'Em', '4/4', 'chord', 1], ['F', 'Dm', '4/4', 'chordBeat', 1], ['C', 'Am', '3/4', 'chordWaltz', 1],
+  ['D', 'Dm', '4/4', 'chordBroken', 2], ['G', 'Em', '3/4', 'chord', 1], ['F', 'Am', '4/4', 'chordWaltz', 2],
+];
+const FEEL_PAT_CN = { chord: '柱式和弦', chord2: '一小节弹两次', chordBroken: '分解和弦', chordBeat: '每拍一次', chordWaltz: '低音加和弦' };
+function genFeel(ei, seed) {
+  const NV = FEEL_VARS.length;
+  const G = FEEL_PROGS[Math.min(FEEL_PROGS.length - 1, Math.floor(ei / NV))];
+  const vi = ei % NV, V = FEEL_VARS[vi];
+  const keyName = G.m ? V[1] : V[0], tsName = V[2], pat = V[3], lvl = V[4];
+  const key = makeKey(keyName);
+  const root = [14, 21, 28].map((b) => b + key.l).find((d) => d >= 19 && d <= 25);
+  const rhLo = [28, 35].map((b) => b + key.l).find((d) => d >= Math.max(28, root + 6));
+  const bpm = [60, 66, 72, 66, 72, 84, 76, 88, 80][vi];
+  const CL = {
+    keys: [keyName], newKeys: [], times: [tsName], tier: lvl === 2 ? 2 : 0, chordTier: 0, tempo: [bpm, bpm],
+    rh: lvl ? [rhLo - 1, rhLo + 7] : [rhLo, rhLo + 4], lh: [root - 3, root + 7], maxLeap: lvl ? 4 : 2,
+    lhPat: { [pat]: 1 }, bars: 8, finger: true, split: 0,
+    progs: [G.p], home: [root - key.t4, root - key.t4 + 2, root - key.t4 + 4],
+    bpm, p: vi / (NV - 1),
+    ov: { key: keyName, time: tsName, tex: 'both', rhythms: lvl === 2 ? undefined : lvl === 0 ? CHD_R4 : CHD_RB[tsName], title: `${G.n} · ${G.r}` },
+  };
+  const pc = genExercise(0, ei, seed, undefined, CL);
+  pc.feel = G.f; pc.feelVar = `${vi + 1}/${NV} · ${FEEL_PAT_CN[pat]}`;
+  return pc;
+}
+
 /* ======================= 校验（测试用） ======================= */
 function validatePiece(pc) {
   const errs = [];
@@ -1410,7 +1471,7 @@ function generateAll(seed) {
   LEVELS.forEach((L, li) => {
     S.levelStart.push(S.exs.length);
     for (let ei = 0; ei < EX_PER_LEVEL; ei++) {
-      const pc = L.rhythm ? genRhythm(ei, seed) : L.chords ? genChords(ei, seed) : genExercise(li - 2, ei, seed);
+      const pc = L.rhythm ? genRhythm(ei, seed) : L.chords ? genChords(ei, seed) : L.feel ? genFeel(ei, seed) : genExercise(li - 3, ei, seed);
       pc.li = li;
       pc.gi = S.exs.length;
       S.exs.push(pc);
@@ -1616,7 +1677,8 @@ function renderAll(progressCb) {
       const tags = [ex.key.cn, ex.ts.name, tm, ex.texName, ex.swapped ? '左手旋律' : ''].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join('');
       const lvName = L.name;
       const banner = ei === 0 ? `<div class="lvl-banner"><b>${lvName}</b><span class="en">${L.en}</span><span>${L.desc}</span></div>` : '';
-      div.innerHTML = `<div class="ex-head">${banner}<div class="ex-line"><span class="ex-no"><span class="lv">${lvName}</span> 练习 ${ei + 1}<small>/${EX_PER_LEVEL}</small></span>${ex.title ? `<span class="ex-title">${ex.title}</span>` : ''}${tags}<span class="ex-score" id="sc${ex.gi}"></span></div></div><div class="ex-body"></div>`;
+      div.innerHTML = `<div class="ex-head">${banner}<div class="ex-line"><span class="ex-no"><span class="lv">${lvName}</span> 练习 ${ei + 1}<small>/${EX_PER_LEVEL}</small></span>${ex.title ? `<span class="ex-title">${ex.title}</span>` : ''}${tags}<span class="ex-score" id="sc${ex.gi}"></span></div>${ex.feel ? `<div class="ex-feel" title="点一下看全文"><b>感受</b>${ex.feel}</div>` : ''}</div><div class="ex-body"></div>`;
+      if (ex.feel) div.querySelector('.ex-feel').onclick = () => { toast(ex.feel, true); toast._t = setTimeout(toastUnstick, 12000); };
     }
     score.appendChild(div);
   });
@@ -2491,15 +2553,18 @@ function levelPosSave(ex) {
 // 上次停在哪一级。级别前面先后加过“节奏”“基础和弦”两级，旧版记下的编号要往后挪
 function lastLevel() {
   try {
+    const v4 = localStorage.getItem('sr.lastLevel4');
+    if (v4 !== null) return clamp(parseInt(v4, 10) || 0, 0, LEVELS.length - 1);
     const v3 = localStorage.getItem('sr.lastLevel3'), v2 = localStorage.getItem('sr.lastLevel2'), v1 = localStorage.getItem('sr.lastLevel');
     let v = 0;
     if (v3 !== null) v = parseInt(v3, 10) || 0;
     else if (v2 !== null) { v = parseInt(v2, 10) || 0; if (v >= 1) v++; }
     else if (v1 !== null) v = (parseInt(v1, 10) || 0) + 2;
+    if (v >= 2) v++;   // 第 3 级插入了“感受和弦进行”
     return clamp(v, 0, LEVELS.length - 1);
   } catch (e) { return 0; }
 }
-function saveSettings() { try { localStorage.setItem('sr.settings', JSON.stringify(S.settings)); if (!LM.active) localStorage.setItem('sr.lastLevel3', String(S.exs[S.cur.ex]?.li ?? 0)); } catch (e) { } }
+function saveSettings() { try { localStorage.setItem('sr.settings', JSON.stringify(S.settings)); if (!LM.active) localStorage.setItem('sr.lastLevel4', String(S.exs[S.cur.ex]?.li ?? 0)); } catch (e) { } }
 function loadSettings() {
   // 矮屏（手机横屏）默认不显示屏幕键盘，把高度留给谱面
   S.settings.kbd = Math.min(window.innerWidth, window.innerHeight) >= 520;
@@ -2673,7 +2738,7 @@ async function main() {
   // 通过歌曲链接打开时直接看谱，不弹使用说明
   try { if (!localStorage.getItem('sr.seenHelp') && !isSongLink(initHash)) { $('help').classList.add('show'); localStorage.setItem('sr.seenHelp', '1'); } } catch (e) { }
 }
-window.__SR = { genChords, chordVoice, levelPosGet, onNoteOff, planGo, planStepLabel, planSteps, unrollOrder, pop909ToPiece, pop909clToPiece, get LM() { return LM; }, get SCL() { return SC.L; }, learnPages, parseMusicXML, parseMidi, midiToPiece, unzipMusicXML, inflateJS, learnEnter, learnExit, buildTimeline, renderAll, ensureRendered, AU, MIDI, onNoteOn, FOL, SC, posT0, setSpeed, S, P, genExercise, genRhythm, validatePiece, LEVELS, EX_PER_LEVEL, generateAll, seek, startPlay, stopPlay, buildBarVF, modsWidth };
+window.__SR = { genChords, genFeel, FEEL_PROGS, chordVoice, levelPosGet, onNoteOff, planGo, planStepLabel, planSteps, unrollOrder, pop909ToPiece, pop909clToPiece, get LM() { return LM; }, get SCL() { return SC.L; }, learnPages, parseMusicXML, parseMidi, midiToPiece, unzipMusicXML, inflateJS, learnEnter, learnExit, buildTimeline, renderAll, ensureRendered, AU, MIDI, onNoteOn, FOL, SC, posT0, setSpeed, S, P, genExercise, genRhythm, validatePiece, LEVELS, EX_PER_LEVEL, generateAll, seek, startPlay, stopPlay, buildBarVF, modsWidth };
 window.addEventListener('DOMContentLoaded', main);
 
 // 内置曲谱（deflate-raw + base64url，tools/make_songs.py 生成）
