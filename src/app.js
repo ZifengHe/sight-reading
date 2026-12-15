@@ -2080,8 +2080,8 @@ function prepFollow() {
     if (!S.settings.cont) { S.cur = { ex: o.ex, bar: 0 }; stopPlay(false); return; }
     P.curEx = o.ex; resetScore(o.ex);
   }
-  FOL.need = new Set(); FOL.got = new Set();
-  for (const e of o.evs) if (practiceHand(e.hand)) { e.notes.forEach((n) => { if (!n.tieStop) FOL.need.add(n.midi); }); if (e.el) e.el.classList.add('expect'); }
+  FOL.need = followNeedOf(o); FOL.got = new Set();
+  for (const e of o.evs) if (practiceHand(e.hand) && e.el) e.el.classList.add('expect');
   updateStatus(o.bar);
   if (FOL.need.size && LM.active) FOL.timer = setTimeout(followHint, 3000);
   if (!FOL.need.size) {
@@ -2114,8 +2114,27 @@ function playOthers(o) {
     P.vq.push({ on: now, off: now + dur, n: e, midi: e.notes[0].midi, started: false });
   }
 }
+// 这个起音点上自己那只手要按的键（连音线后半不用再按）
+function followNeedOf(o) {
+  const s = new Set();
+  for (const e of o.evs) if (practiceHand(e.hand)) e.notes.forEach((n) => { if (!n.tieStop) s.add(n.midi); });
+  return s;
+}
 function followNote(m) {
   const sc = SC[scKey()];
+  // 光标停在自己这只手没有音的地方（例如只练右手时，只有左手有音的拍子）时，App 在按节奏自己往前走；
+  // 这时按下的如果正是下一个该弹的音，就直接跳过去算对，不当成错音
+  if (!FOL.need.has(m) && !FOL.need.size) {
+    const cur = S.ons[FOL.idx];
+    for (let j = FOL.idx + 1; cur && j < S.ons.length; j++) {
+      const o = S.ons[j];
+      if (LM.active ? o.t0 >= LM.endT0 - 1e-6 : o.ex !== cur.ex) break;
+      const nd = followNeedOf(o);
+      if (!nd.size) continue;
+      if (nd.has(m)) { FOL.idx = j; prepFollow(); return followNote(m); }
+      break;
+    }
+  }
   if (FOL.need.has(m)) {
     FOL.got.add(m); toastUnstick();
     if ([...FOL.need].every((x) => FOL.got.has(x))) {
