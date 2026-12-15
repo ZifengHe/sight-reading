@@ -1014,9 +1014,10 @@ function planSpeed(st) { return st.wait ? (MIDI.connected ? 100 : 50) : st.speed
 function planSpeedText(st) { if (st.kind === 'listen') return '先听一遍'; return st.wait ? (MIDI.connected ? '等待模式' : '50% 慢速') : `${st.speed}%`; }
 // 这一步要不要按原速判节拍（等待模式 + MIDI）
 function learnTimed() { const st = planOn() && !planDone() ? planStep() : null; return !!(st && st.timed && MIDI.connected); }
-// 节拍判定：相邻两个起音点之间实际隔的时间和谱上（原速）差多少算不准；整遍的速度在原速的 ±10% 以内算对
-const TIM = { frac: 0.25, min: 0.12, max: 0.3, tempo: 0.1 };
-function timTol(exp) { return clamp(TIM.frac * exp, TIM.min, TIM.max); }
+// 判定和分级练习一样：每个音都弹对、没有错键、比四分音符长的音按够时值的六成才抬手（HOLD_FRAC），
+// 每个音弹下去的时刻和该弹的时刻差不超过 0.25 秒（分级练习的判定窗口）。等待模式没有一直走的拍子，
+// 所以“该弹的时刻”从上一个音实际弹下去的时刻按原速往后算；另外整遍平均速度要在原速 ±10% 以内
+const TIM = { win: 0.25, tempo: 0.1 };
 function pieceBpm() { const ex = S.exs[P.curEx] || S.exs[0]; return ex ? ex.bpm : 80; }
 function planStepLabel(st) {
   const pre = { join: '连接 ', run: '大段 ', whole: '整首 ', review: '复习 ', learn: '', listen: '' }[st.kind];
@@ -1038,7 +1039,7 @@ function planWhy(st) {
   if (st.wait) return MIDI.connected ? `双手合起来，等待模式：你弹对了光标才往前走，App 不出声。${timedWhy()}` : '双手合起来，慢速，先找准两只手的配合。';
   return `双手跟着节拍器弹，${planSpeed(st)}%。`;
 }
-function timedWhy() { return `开头 App 按原速打一小节拍子；跟着这个速度弹（♩=${Math.round(pieceBpm())}），音、节拍、速度都对算弹对一遍，连续 3 遍过关。没弹准之前可以慢慢弹，只是那遍不计。节拍不准的音画成橙色。`; }
+function timedWhy() { return `开头 App 按原速打一小节拍子；跟着这个速度弹（♩=${Math.round(pieceBpm())}），按分级练习的标准判，连续弹对 3 遍过关。没弹准之前可以慢慢弹，只是那遍不计。不准时或抬早的音画成橙色。`; }
 // 把本步的设置套上：范围、哪只手、声音、等待模式、速度、节拍器
 function planApply() {
   const st = planStep(); if (!st) return;
@@ -1360,7 +1361,7 @@ function learnStartPlay() {
   learnResetScore(sb.t0);
   if (S.settings.follow && MIDI.connected) {
     LM._followFrom = sb.t0; S.cur = { ex: sb.ex, bar: sb.bi }; startFollow(); LM._followFrom = null; learnFollowCountIn(); learnHudUpdate();
-    toast(learnTimed() ? `等待模式：App 不出声，光标停着等你，弹对了才往前走。开头 App 按原速打一小节拍子，跟着这个速度（♩=${Math.round(pieceBpm())}）弹，音和节拍都对、连续 3 遍过关；节拍不准的音画成橙色。3 秒没按，App 会弹一下这个音提示你` : '等待模式：App 不出声，光标停着等你。按下谱上光标处的音，弹对了才往前走；3 秒没按，App 会弹一下这个音提示你', true);
+    toast(learnTimed() ? `等待模式：App 不出声，光标停着等你，弹对了才往前走。开头 App 按原速打一小节拍子，跟着这个速度（♩=${Math.round(pieceBpm())}）弹，按分级练习的标准（音全对、没有错键、长音没抬早、每个音都准时）连续 3 遍过关；不准时或抬早的音画成橙色。3 秒没按，App 会弹一下这个音提示你` : '等待模式：App 不出声，光标停着等你。按下谱上光标处的音，弹对了才往前走；3 秒没按，App 会弹一下这个音提示你', true);
     return;
   }
   P.mode = 'play';
@@ -1396,7 +1397,8 @@ function learnWrap() {
 }
 function learnResetScore(fromT0 = -1) {
   const from = fromT0 < 0 ? LM.startT0 : fromT0;
-  SC.L = { hit: 0, miss: 0, wrong: 0, exp: [], idx: 0, bars: {}, tim: [], tbad: 0 };
+  SC.L = { hit: 0, miss: 0, wrong: 0, short: 0, exp: [], idx: 0, bars: {}, tim: [], tbad: 0 };
+  MIDI.down.clear();
   for (const b of LM.bars) if (b.t1 > LM.startT0 && b.t0 < LM.endT0) for (const h of ['rh', 'lh']) for (const e of b[h]) if (e.el) e.el.classList.remove('hit', 'miss', 'expect', 'early');
   if (MIDI.connected && !planListening()) SC.L.exp = S.ev.filter((e) => e.kind === 'note' && e.t0 >= from - 1e-6 && e.t0 < LM.endT0 - 1e-6 && practiceHand(e.hand)).map((e) => ({ t0: e.t0, midi: e.midi, e: e.e, hit: false }));
   hud();
@@ -1412,14 +1414,14 @@ function learnPassEnd(pp) {
     // 60 个音以内：不漏音、错音不超过 1 个；更长的段落每 60 个音允许 1 个错（漏音 + 错音）
     clean = exp <= 60 ? sc.miss === 0 && sc.wrong <= 1 && sc.hit >= exp : sc.miss + sc.wrong <= Math.floor(exp / 60);
     let tdet = '';
-    if (P.mode === 'follow' && learnTimed() && sc.tim.length >= 2) {
-      // 节拍：不准的地方和音一样宽（60 个以内不许有，更长每 60 个允许 1 个）；速度：整遍平均在原速 ±10% 以内
-      const L = sc.tim, n = L.length - 1, a = L[0], z = L[n];
-      const ratio = (z.t0 - a.t0) / Math.max(1e-3, z.at - a.at);   // 1 = 原速
-      const bpm = Math.round(pieceBpm() * ratio), tgt = Math.round(pieceBpm());
-      const tempoOk = Math.abs(ratio - 1) <= TIM.tempo, beatOk = sc.tbad <= (n <= 60 ? 0 : Math.floor(n / 60));
-      clean = clean && tempoOk && beatOk;
-      tdet = `，速度 ♩=${bpm}${tempoOk ? '' : ratio < 1 ? '（偏慢' : '（偏快'}${tempoOk ? '' : `，要 ♩=${Math.ceil(tgt * (1 - TIM.tempo))}–${Math.floor(tgt * (1 + TIM.tempo))}）`}，节拍不准 ${sc.tbad} 处`;
+    if (P.mode === 'follow' && learnTimed()) {
+      // 和分级练习一样：一个错键都没有、没有抬早、没有弹得不准时的音；另外整遍速度在原速 ±10% 以内
+      const L = sc.tim, n = L.length - 1;
+      let tempoOk = true, bpm = Math.round(pieceBpm());
+      if (n >= 1) { const ratio = (L[n].t0 - L[0].t0) / Math.max(1e-3, L[n].at - L[0].at); bpm = Math.round(pieceBpm() * ratio); tempoOk = Math.abs(ratio - 1) <= TIM.tempo; }
+      const tgt = Math.round(pieceBpm());
+      clean = sc.wrong === 0 && !sc.short && sc.tbad === 0 && tempoOk;
+      tdet = `，抬早 ${sc.short || 0}，不准时 ${sc.tbad} 处，速度 ♩=${bpm}` + (tempoOk ? '' : `（${bpm < tgt ? '偏慢' : '偏快'}，要 ♩=${Math.ceil(tgt * (1 - TIM.tempo))}–${Math.floor(tgt * (1 + TIM.tempo))}）`);
     }
     for (const [g, s] of Object.entries(sc.bars || {})) {
       const t = (D.stats[g] = D.stats[g] || { exp: 0, hit: 0, wrong: 0, passes: 0 });
@@ -1516,7 +1518,7 @@ function learnStatusText() {
   const judge = MIDI.connected ? '每遍结束自动判断（60 个音以内：没有漏音、错音不超过 1 个算弹对；更长的段落每 60 个音允许错 1 个）' : '没有连接 MIDI：每弹对一遍，点“✓ 这遍弹对了”';
   if (planDone()) return `学习计划 ${LM.plan.steps.length} 步全部完成。现在是整首自由循环；想再从头走一遍计划，点“从第 1 步重来”。`;
   if (planListening()) { const st = planStep(); return `学习计划第 ${planIdx() + 1}/${LM.plan.steps.length} 步：${planStepLabel(st)}。${planWhy(st)}`; }
-  if (planOn()) { const st = planStep(); return `学习计划第 ${planIdx() + 1}/${LM.plan.steps.length} 步：${planStepLabel(st)}。${planWhy(st)}` + `连续弹对 ${st.need} 遍过关，已经 ${D.streak}/${st.need}。` + (learnTimed() ? `节拍：相邻两个音之间隔的时间和原速差不到这段时值的 ${Math.round(TIM.frac * 100)}%（最少放宽到 ${TIM.min} 秒，最多 ${TIM.max} 秒）算准；整遍速度在原速 ±${Math.round(TIM.tempo * 100)}% 以内算对。` : '') + `${judge}。`; }
+  if (planOn()) { const st = planStep(); return `学习计划第 ${planIdx() + 1}/${LM.plan.steps.length} 步：${planStepLabel(st)}。${planWhy(st)}` + `连续弹对 ${st.need} 遍过关，已经 ${D.streak}/${st.need}。` + (learnTimed() ? `弹对一遍 = 和分级练习一样：每个音都弹对、一个错键都没有；比四分音符长的音按够时值的六成才抬手（跳音不查）；每个音弹下去的时刻和该弹的时刻（从上一个音按原速往后算）差不超过 ${TIM.win} 秒；另外整遍速度在原速 ±${Math.round(TIM.tempo * 100)}% 以内。` : `${judge}。`); }
   if (D.method === 'ladder') return `速度阶梯：现在 ${S.settings.speed}%，第 ${R.a}–${R.b} 小节已连续弹对 ${D.streak}/${D.need} 遍。${judge}。`;
   if (D.method === 'back') return `从后往前：第 ${D.back.stage}/${learnBackStages()} 步，现在练第 ${R.a}–${R.b} 小节，已连续弹对 ${D.streak}/${D.need} 遍。${judge}。`;
   return `自由循环：第 ${R.a}–${R.b} 小节反复播放。${MIDI.connected ? '每遍结束显示成绩。' : ''}`;

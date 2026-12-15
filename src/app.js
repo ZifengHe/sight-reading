@@ -1951,7 +1951,7 @@ function hud() {
   if (!MIDI.connected) { el.innerHTML = `<span>${LM.hud}</span>`; el.classList.add('on'); return; }   // 学曲子模式、没连 MIDI：只显示练习进度
   if (HUD.note && performance.now() - HUD.noteT < 1500) parts.push('🎹 ' + HUD.note); else parts.push('🎹');
   const sc = SC[scKey()];
-  if (P.playing && sc && sc.exp.length) parts.push(`✓${sc.hit} ✗${sc.miss} 错${sc.wrong}` + (sc.short ? ` 抬早${sc.short}` : '') + (P.mode === 'follow' && sc.tim && sc.tim.length ? ` 节拍✗${sc.tbad}` : ''));
+  if (P.playing && sc && sc.exp.length) parts.push(`✓${sc.hit} ✗${sc.miss} 错${sc.wrong}` + (sc.short ? ` 抬早${sc.short}` : '') + (P.mode === 'follow' && sc.tim && sc.tim.length ? ` 不准时${sc.tbad}` : ''));
   else if (!P.playing) parts.push('按 ▶ 播放后跟着弹');
   if (LM.active && LM.hud) parts.push(LM.hud);
   else if (HUD.last) parts.push(HUD.last);
@@ -1995,6 +1995,11 @@ function onNoteOff(m) {
   keyHl(m, false, 'user');
   const h = MIDI.down.get(m); if (!h) return;
   MIDI.down.delete(m);
+  if (h.follow) {   // 学曲子等待模式（按原速判）：从自己按下去的时刻算
+    if (!P.playing || P.mode !== 'follow' || h.sc !== SC[scKey()] || performance.now() / 1000 >= h.until) return;
+    h.sc.short++; if (h.e.el) { h.e.el.classList.remove('hit'); h.e.el.classList.add('early'); }
+    return updateLiveScore();
+  }
   if (!P.playing || P.mode !== 'play' || !AU.ctx || h.sc !== SC[scKey()]) return;
   if (AU.ctx.currentTime >= h.until) return;
   h.sc.short++; h.x.short = true;
@@ -2138,13 +2143,22 @@ function followNote(m) {
   if (FOL.need.has(m)) {
     if (!FOL.got.size) FOL.t1 = performance.now() / 1000;   // 这个起音点按下第一个键的时刻（和弦按得不齐也从第一个算）
     FOL.got.add(m); toastUnstick();
+    // 学曲子按原速判：比四分音符长的音（跳音除外）要按够原速时值的六成才能抬手，和分级练习一样（见 onNoteOff）
+    if (sc && LM.active && learnTimed()) {
+      const o = S.ons[FOL.idx], k = spt(S.exs[o.ex]);
+      for (const e of o.evs) if (practiceHand(e.hand) && e.art !== 'a.') for (const n of e.notes) {
+        if (n.midi !== m || n.tieStop) continue;
+        const len = (n.tieDur || e.dur) * k;
+        if (len > 24 * k * 1.01) MIDI.down.set(m, { sc, e, follow: true, until: performance.now() / 1000 + HOLD_FRAC * len });
+      }
+    }
     if ([...FOL.need].every((x) => FOL.got.has(x))) {
       const o = S.ons[FOL.idx];
       // 学曲子按原速判节拍：和上一个起音点隔的时间与谱上（原速）差太多，这个音画成橙色
       let late = false;
       if (sc && sc.tim && LM.active && learnTimed()) {
         const p = sc.tim[sc.tim.length - 1];
-        if (p) { const exp = o.t0 - p.t0; late = Math.abs(FOL.t1 - p.at - exp) > timTol(exp); if (late) sc.tbad++; }
+        if (p) { late = Math.abs(FOL.t1 - p.at - (o.t0 - p.t0)) > TIM.win; if (late) sc.tbad++; }
         sc.tim.push({ t0: o.t0, at: FOL.t1 });
       }
       for (const e of o.evs) if (practiceHand(e.hand) && e.el) { e.el.classList.remove('expect'); e.el.classList.add(late ? 'early' : 'hit'); }
