@@ -1290,7 +1290,7 @@ function buildBarVF(ex, bar) {
   // 和弦名（基础和弦级）：写在同一拍的右手音符上方；右手那一拍没有音符就写在左手和弦上方
   for (const e of bar.lh) {
     if (!e.chordName || !e.sn) continue;
-    const r = bar.rh.find((o) => o.pos === e.pos && o.sn && !o.full && !(o.fgShow && o.fgShow.some(Boolean)));   // 那个音上要写指法数字时让开
+    const r = bar.rh.find((o) => o.pos === e.pos && o.sn && !o.rest && !(o.fgShow && o.fgShow.some(Boolean)));   // 右手那一拍是休止符时写在左手上   // 那个音上要写指法数字时让开
     (r || e).sn.addModifier(new VF.Annotation(e.chordName).setFont('Arial', 13, 'bold').setVerticalJustification(VF.Annotation.VerticalJustify.TOP), 0);
   }
   const fmt = new VF.Formatter();
