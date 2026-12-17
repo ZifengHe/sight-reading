@@ -2149,7 +2149,12 @@ function followNote(m) {
       for (const e of o.evs) if (practiceHand(e.hand) && e.art !== 'a.') for (const n of e.notes) {
         if (n.midi !== m || n.tieStop) continue;
         const len = (n.tieDur || e.dur) * k;
-        if (len > 24 * k * 1.01) MIDI.down.set(m, { sc, e, follow: true, until: performance.now() / 1000 + HOLD_FRAC * len });
+        if (len <= 24 * k * 1.01) continue;
+        // 谱上另一个声部在这个音还响着时又弹同一个键（例如长和弦里的 A 按着、上面的旋律又弹 A）：
+        // 只能先抬起来再弹，所以只要求按到再弹之前
+        let hold = HOLD_FRAC * len;
+        for (let j = FOL.idx + 1; j < S.ons.length && S.ons[j].t0 < o.t0 + hold - 1e-6; j++) if (followNeedOf(S.ons[j]).has(m)) { hold = HOLD_FRAC * (S.ons[j].t0 - o.t0); break; }
+        MIDI.down.set(m, { sc, e, follow: true, until: performance.now() / 1000 + hold });
       }
     }
     if ([...FOL.need].every((x) => FOL.got.has(x))) {
