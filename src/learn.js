@@ -1216,7 +1216,7 @@ function svPlan(piece) {
   for (let r = 1; r <= piece.svRounds; r++) for (const sg of segs) {
     const bs = bars.slice(sg.a - 1, sg.b);
     if (r > 1 && !bs.some((b) => svCount(b, r) > svCount(b, r - 1))) continue;
-    steps.push({ kind: 'sv', round: r, a: sg.a, b: sg.b, hand: 'both', wait: true, timed: true, need: 1, speed: 100, nmax: Math.max(...bs.map((b) => svCount(b, r))), full: bs.every((b) => svCount(b, r) === b.svOrder.length) });
+    steps.push({ kind: 'sv', round: r, a: sg.a, b: sg.b, hand: 'both', wait: true, timed: true, glide: true, need: 1, speed: 100, nmax: Math.max(...bs.map((b) => svCount(b, r))), full: bs.every((b) => svCount(b, r) === b.svOrder.length) });
   }
   return { segs, steps };
 }
@@ -1389,7 +1389,7 @@ function planMigrateIdx(steps, i) {
 function planListening() { const st = planOn() && !planDone() ? planStep() : null; return !!st && st.kind === 'listen'; }
 // 本步 App 出什么声：示范（只弹我练的手）或不出声。等待模式没连 MIDI 时改成慢速示范
 function planSound(st) { if (st.wait) return MIDI.connected ? 'none' : (st.hand === 'both' ? 'none' : 'mine'); return st.sound || 'none'; }
-function planMetro(st) { if (st.wait) return !MIDI.connected && st.hand === 'both'; return st.kind !== 'listen' && (st.hand === 'both' || !!st.metro); }
+function planMetro(st) { if (st.glide && MIDI.connected) return true; if (st.wait) return !MIDI.connected && st.hand === 'both'; return st.kind !== 'listen' && (st.hand === 'both' || !!st.metro); }
 function planOn() { return LM.active && LM.data && LM.data.method === 'plan' && LM.plan && LM.plan.steps.length > 0; }
 function planIdx() { return clamp(LM.data.plan.i, 0, LM.plan.steps.length - 1); }
 function planStep() { return planOn() ? LM.plan.steps[planIdx()] : null; }
@@ -1415,7 +1415,7 @@ function planWhy(st) {
   if (st.kind === 'run') return `把这几段连成一大段（第 ${st.a}–${st.b} 小节）。`;
   if (st.kind === 'whole') return '所有段落都学过了：整首连起来。';
   if (st.kind === 'review') return '这一段和前面学过的小节基本一样，双手直接复习。';
-  if (st.kind === 'sv') return `定制视奏第 ${st.round}/${LM.piece.svRounds} 轮：${st.full ? '这一段已经是原谱了。' : `谱是从原谱里挑音减出来的${st.round === 1 ? '：每小节只留 4–5 个音——旋律的主要音和每个和弦的低音，听起来就是原曲的样子' : '：每小节比上一轮多 1 个音（已经和原谱一样的小节不变）'}，这一段每小节最多 ${st.nmax} 个音。`}8 小节一段，相邻两段首尾重叠 2 小节。双手，等待模式，App 不出声。${MIDI.connected ? timedWhy(st.need) : ''}`;
+  if (st.kind === 'sv') return `定制视奏第 ${st.round}/${LM.piece.svRounds} 轮：${st.full ? '这一段已经是原谱了。' : `谱是从原谱里挑音减出来的${st.round === 1 ? '：每小节只留 4–5 个音——旋律的主要音和每个和弦的低音，听起来就是原曲的样子' : '：每小节比上一轮多 1 个音（已经和原谱一样的小节不变）'}，这一段每小节最多 ${st.nmax} 个音。`}8 小节一段，相邻两段首尾重叠 2 小节。双手，等待模式，App 不出声。${MIDI.connected ? glideWhy() : ''}`;
   if (st.kind === 'skel') return `左手骨架：谱上的左手换成了简化版——每个和弦先弹低音，再按住整个和弦（谱上方写着和弦名）。先把这几小节的和弦和低音走向记住，后面再弹原谱的分解和弦。右手不出声，谱上画成浅色。${MIDI.connected ? timedWhy() : ''}`;
   if (st.kind === 'listen') return `先不弹：听 App 把${HAND_CN[st.hand]}这一段原速弹一遍，看着谱和指法，记住它该是什么声音。听完自动进下一步。`;
   if (st.hand !== 'both') {
@@ -1427,6 +1427,7 @@ function planWhy(st) {
   if (st.wait) return MIDI.connected ? `双手合起来，等待模式：你弹对了光标才往前走，App 不出声。${timedWhy()}` : '双手合起来，慢速，先找准两只手的配合。';
   return `双手跟着节拍器弹，${planSpeed(st)}%。`;
 }
+function glideWhy() { return `开头 App 打一小节预备拍，然后光标按原速（♩=${Math.round(pieceBpm())}）往前滑，节拍器跟着打拍子（不想听节拍器可以把“节拍器”勾掉）。光标走到音上时弹下去，前后 ${TIM.win} 秒以内算准时；你还没弹，光标和节拍器就停在那个音上等你，弹对了从那里接着走，这个音算不准时。按分级练习的标准判，弹对 1 遍就过关。不准时或抬早的音画成橙色。`; }
 function timedWhy(need = 3) { return `开头 App 按原速打一小节拍子；跟着这个速度弹（♩=${Math.round(pieceBpm())}），按分级练习的标准判，${need > 1 ? `连续弹对 ${need} 遍` : '弹对 1 遍就'}过关。没弹准之前可以慢慢弹，只是那遍不计。不准时或抬早的音画成橙色。`; }
 // 把本步的设置套上：范围、哪只手、声音、等待模式、速度、节拍器
 function planApply() {
@@ -1754,7 +1755,7 @@ function learnStartPlay() {
   learnResetScore(sb.t0);
   if (S.settings.follow && MIDI.connected) {
     LM._followFrom = sb.t0; S.cur = { ex: sb.ex, bar: sb.bi }; startFollow(); LM._followFrom = null; learnFollowCountIn(); learnHudUpdate();
-    toast(learnTimed() ? `等待模式：App 不出声，光标停着等你，弹对了才往前走。开头 App 按原速打一小节拍子，跟着这个速度（♩=${Math.round(pieceBpm())}）弹，按分级练习的标准（音全对、没有错键、长音没抬早、每个音都准时）${planStep() && planStep().need === 1 ? '弹对 1 遍' : '连续 3 遍'}过关；不准时或抬早的音画成橙色。3 秒没按，App 会弹一下这个音提示你` : '等待模式：App 不出声，光标停着等你。按下谱上光标处的音，弹对了才往前走；3 秒没按，App 会弹一下这个音提示你', true);
+    toast(learnGlide() ? `等待模式（光标按原速走）：App 不出声，开头打一小节预备拍，然后光标按原速（♩=${Math.round(pieceBpm())}）往前滑，节拍器跟着打拍子。光标走到音上就弹；你还没弹，光标和节拍器就停在那个音上等你，弹对了再从那里接着走（这个音算不准时）。按分级练习的标准弹对 1 遍过关；不准时或抬早的音画成橙色。停下来等了 3 秒，App 会弹一下这个音提示你` : learnTimed() ? `等待模式：App 不出声，光标停着等你，弹对了才往前走。开头 App 按原速打一小节拍子，跟着这个速度（♩=${Math.round(pieceBpm())}）弹，按分级练习的标准（音全对、没有错键、长音没抬早、每个音都准时）${planStep() && planStep().need === 1 ? '弹对 1 遍' : '连续 3 遍'}过关；不准时或抬早的音画成橙色。3 秒没按，App 会弹一下这个音提示你` : '等待模式：App 不出声，光标停着等你。按下谱上光标处的音，弹对了才往前走；3 秒没按，App 会弹一下这个音提示你', true);
     return;
   }
   P.mode = 'play';
@@ -1881,12 +1882,26 @@ function learnRestart(fn) {
 }
 // 按原速判节拍的等待模式：每遍开头打一小节拍子，让你知道原速有多快（光标照样等你）
 function learnFollowCountIn() {
+  FOL.clk = null; FOL.ending = false;
   if (!learnTimed() || !AU.ctx) return;
   const o = S.ons[FOL.idx]; if (!o) return;
   const ex = S.exs[o.ex]; const bts = o.bar.ts || ex.ts; const k = spt(ex);
   const now = AU.ctx.currentTime + 0.15;
   for (let b = 0; b < bts.len - 1e-6; b += bts.beat) AU.click(now + b * k, b === 0);
+  if (learnGlide()) {
+    // 光标从这一小节开头按原速走；预备拍打完正好走到小节线。节拍器的拍点：这一小节到练习范围的末尾
+    FOL.clk = { w: performance.now() / 1000 + 0.15 + bts.len * k, t: o.bar.t0 };
+    FOL.cin = o.bar; FOL.beats = []; FOL.bi = 0;
+    for (const bar of S.bars) {
+      if (bar.t1 <= o.bar.t0 + 1e-6 || bar.t0 >= LM.endT0 - 1e-6) continue;
+      const bt = bar.ts || S.exs[bar.ex].ts, kk = spt(S.exs[bar.ex]);
+      const off = bar.gidx === 0 && bar.len < bt.len ? bt.len - bar.len : 0;   // 弱起小节：拍子按它在整小节里的位置
+      for (let b = (bt.beat - (off % bt.beat)) % bt.beat; b < bar.len - 1e-6; b += bt.beat) FOL.beats.push({ t: bar.t0 + b * kk, strong: (b + off) % bt.len === 0 });
+    }
+  }
 }
+// 这一步是定制视奏：光标和节拍器按原速走（见 app.js 的 glideFrame）
+function learnGlide() { const st = planOn() && !planDone() ? planStep() : null; return !!(st && st.glide && MIDI.connected && st.timed); }
 function learnFollowPassEnd() {
   learnPassEnd({ full: LM.passFull });
   if (!P.playing) return;
@@ -1914,7 +1929,7 @@ function learnStatusText() {
   const judge = MIDI.connected ? '每遍结束自动判断（60 个音以内：没有漏音、错音不超过 1 个算弹对；更长的段落每 60 个音允许错 1 个）' : '没有连接 MIDI：每弹对一遍，点“✓ 这遍弹对了”';
   if (planDone()) return `学习计划 ${LM.plan.steps.length} 步全部完成。现在是整首自由循环；想再从头走一遍计划，点“从第 1 步重来”。`;
   if (planListening()) { const st = planStep(); return `学习计划第 ${planIdx() + 1}/${LM.plan.steps.length} 步：${planStepLabel(st)}。${planWhy(st)}`; }
-  if (planOn()) { const st = planStep(); return `学习计划第 ${planIdx() + 1}/${LM.plan.steps.length} 步：${planStepLabel(st)}。${planWhy(st)}` + `连续弹对 ${st.need} 遍过关，已经 ${D.streak}/${st.need}。` + (learnTimed() ? `弹对一遍 = 和分级练习一样：每个音都弹对、一个错键都没有；比四分音符长的音按够时值的六成才抬手（跳音不查）；每个音弹下去的时刻和该弹的时刻（从上一个音按原速往后算）差不超过 ${TIM.win} 秒；另外整遍速度在原速 ±${Math.round(TIM.tempo * 100)}% 以内。` : `${judge}。`); }
+  if (planOn()) { const st = planStep(); return `学习计划第 ${planIdx() + 1}/${LM.plan.steps.length} 步：${planStepLabel(st)}。${planWhy(st)}` + `连续弹对 ${st.need} 遍过关，已经 ${D.streak}/${st.need}。` + (learnTimed() ? `弹对一遍 = 和分级练习一样：每个音都弹对、一个错键都没有；比四分音符长的音按够时值的六成才抬手（跳音不查）；每个音弹下去的时刻和该弹的时刻（${learnGlide() ? '光标按原速走到这个音的时刻' : '从上一个音按原速往后算'}）差不超过 ${TIM.win} 秒；另外整遍速度在原速 ±${Math.round(TIM.tempo * 100)}% 以内。` : `${judge}。`); }
   if (D.method === 'ladder') return `速度阶梯：现在 ${S.settings.speed}%，第 ${R.a}–${R.b} 小节已连续弹对 ${D.streak}/${D.need} 遍。${judge}。`;
   if (D.method === 'back') return `从后往前：第 ${D.back.stage}/${learnBackStages()} 步，现在练第 ${R.a}–${R.b} 小节，已连续弹对 ${D.streak}/${D.need} 遍。${judge}。`;
   return `自由循环：第 ${R.a}–${R.b} 小节反复播放。${MIDI.connected ? '每遍结束显示成绩。' : ''}`;
