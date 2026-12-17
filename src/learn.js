@@ -980,7 +980,7 @@ function planWantSkel() { const st = planOn() && !planDone() ? planStep() : null
  * 把原谱分成 8 小节一段（相邻两段首尾重叠 2 小节，最后一段和结尾对齐），一轮一轮地弹，全部用等待模式：
  * 第 1 轮每小节 4–5 个音，以后每轮每小节多 1 个音（已经和原谱一样的小节不变），最后一轮就是原谱。
  * 每小节留哪些音，按“听起来像不像原曲”排先后：
- *   1. 旋律（右手最高的音）落在第 1、3 拍、第 2、4 拍上的，时值长的优先；
+ *   1. 旋律（右手最高的音；写成八度的取下面那个音）落在第 1、3 拍、第 2、4 拍上的，时值长的优先；
  *   2. 每个和弦的低音（左手在这个和弦里弹的第一个音的最低音）；
  *   3. 旋律落在八分音符上的；
  *   4. 左手伴奏：落在拍子上的、带来新音级（和弦里还没有的音）的优先；
@@ -1011,7 +1011,7 @@ function svPrep(piece) {
         if (e.rest) continue;
         e.notes.forEach((n) => {
           if (n.tieStop) return;
-          const it = { h, bi, pos: e.pos, t: T + e.pos, end: T + e.pos + (n.tieDur || e.dur), midi: n.midi, n, stac: e.art === 'a.' };
+          const it = { h, bi, pos: e.pos, t: T + e.pos, end: T + e.pos + (n.tieDur || e.dur), midi: n.midi, n, stac: e.art === 'a.', v: e.v || 0 };
           const k = e.pos + ':' + n.midi, o = seen.get(k);   // 两个声部同一时刻同一个音：只算一个
           if (o) { o.end = Math.max(o.end, it.end); return; }
           seen.set(k, it); all[h].push(it);
@@ -1032,19 +1032,55 @@ function svPrep(piece) {
     }
     for (const x of A) if (x.orn && !x.main) x.orn = false;
   }
-  // 旋律：右手每一刻新弹的最高音，而且不低于还在响的右手音（低于的话是内声部的装饰）
+  // 右手有两个声部的小节：先开始的那个声部是主旋律；另一个声部在主旋律的音还按着时弹的（例如第 3 小节长和弦按着、上面的十六分音符）是装饰声部，排在左手伴奏后面
+  for (let bi = 0; bi < bars.length; bi++) {
+    const its = all.rh.filter((x) => x.bi === bi && !x.orn);
+    const vs = [...new Set(its.map((x) => x.v))];
+    if (vs.length < 2) continue;
+    const first = (v) => Math.min(...its.filter((x) => x.v === v).map((x) => x.t));
+    const main = vs.reduce((a, b) => (first(b) < first(a) ? b : a));
+    const mi = its.filter((x) => x.v === main);
+    for (const x of its) if (x.v !== main && mi.some((y) => y.t < x.t - 1e-6 && y.end > x.t + 1e-6)) x.deco = true;   // 主声部按着的时候弹的才算装饰
+  }
+  // 旋律：右手主声部每一刻新弹的最高音（不低于还在响的右手音，低于的话是内声部）。
+  // 原谱旋律常写成八度：能取下面那个音（拇指弹的，和过渡版一样）就取下面的，加线少、手不用往高处跑；
+  // 但同一句里不来回换八度（换了旋律的走向就变了）：只有中间有休止、或者原谱只有高音的地方才换
   const byT = new Map();
-  for (const it of all.rh) { if (it.orn) continue; const g = byT.get(it.t); if (g) g.push(it); else byT.set(it.t, [it]); }
-  for (const [t, g] of byT) {
+  for (const it of all.rh) { if (it.orn || it.deco) continue; const g = byT.get(it.t); if (g) g.push(it); else byT.set(it.t, [it]); }
+  const mo = [];
+  for (const [t, g] of [...byT].sort((a, b) => a[0] - b[0])) {
     const top = g.reduce((a, b) => (b.midi > a.midi ? b : a));
-    const held = all.rh.filter((x) => !x.orn && x.t < t && x.end > t + 1e-6).reduce((m, x) => Math.max(m, x.midi), -1);
-    for (const it of g) it.role = it === top && top.midi >= held ? 'mel' : 'inner';
-    if (top.role === 'mel') for (const it of g) if (it !== top && mod(it.midi - top.midi, 12) === 0) it.oct = true;
+    const held = all.rh.filter((x) => !x.orn && !x.deco && x.t < t && x.end > t + 1e-6).reduce((m, x) => Math.max(m, x.midi), -1);
+    for (const it of g) it.role = 'inner';
+    if (top.midi < held) continue;
+    const low = g.find((it) => it.midi === top.midi - 12);
+    mo.push({ t, g, c: low ? [top, low] : [top], end: top.end });
+  }
+  // 动态规划：选高音（有低音可选时）+3；相邻两个旋律音一个取低一个取高（走向变了）+10，中间隔着一拍以上的休止不算
+  const INF = 1e9; let cost = [0, INF], back = [];
+  mo.forEach((o, i) => {
+    const nc = [INF, INF], nb = [0, 0];
+    for (let c = 0; c < o.c.length; c++) {
+      const own = c === 0 && o.c.length > 1 ? 3 : 0;
+      for (let p = 0; p < 2; p++) {
+        if (cost[p] >= INF) continue;
+        const gap = i > 0 && o.t - mo[i - 1].end >= 24 - 1e-6;
+        const v = cost[p] + own + (i > 0 && !gap && p !== c ? 10 : 0);
+        if (v < nc[c]) { nc[c] = v; nb[c] = p; }
+      }
+    }
+    cost = nc; back.push(nb);
+  });
+  for (let i = mo.length - 1, c = cost[1] < cost[0] ? 1 : 0; i >= 0; c = back[i][c], i--) {
+    const o = mo[i], mel = o.c[Math.min(c, o.c.length - 1)];
+    mel.role = 'mel';
+    for (const it of o.g) if (it !== mel && mod(it.midi - mel.midi, 12) === 0) it.oct = true;
   }
   bars.forEach((bar, bi) => {
     const its = [...all.rh, ...all.lh].filter((x) => x.bi === bi && !x.orn);
     const lh = its.filter((x) => x.h === 'lh');
     lh.forEach((x) => { x.role = 'acc'; });
+    its.forEach((x) => { if (x.deco) x.role = 'deco'; });
     // 和弦的低音：每个和弦段里左手第一次弹的最低音；第一拍左手的最低音也算
     const firstLow = (a, b) => { const g = lh.filter((x) => x.pos >= a && x.pos < b); if (!g.length) return; const p0 = Math.min(...g.map((x) => x.pos)); g.filter((x) => x.pos === p0).reduce((m, x) => (x.midi < m.midi ? x : m)).role = 'bass'; };
     for (const sg of bar.chSegs || []) firstLow(sg.pos, sg.pos + sg.len);
@@ -1054,6 +1090,7 @@ function svPrep(piece) {
       const sc = x.role === 'mel' ? (m >= 1 ? 1000 + 60 * m : 800) + Math.min(dur, 48) / 2
         : x.role === 'bass' ? 900 + 60 * m
         : x.role === 'acc' ? 700 + 60 * m - (m === 0 ? 60 : 0)
+        : x.role === 'deco' ? 600 + 60 * m - (m === 0 ? 60 : 0)
         : 200 + 60 * m - (x.oct ? 50 : 0);
       return { xs: [x], x, h: x.h, t, m, sc };
     });
@@ -1063,7 +1100,7 @@ function svPrep(piece) {
     const order = [], left = units.slice(), pcs = { rh: new Set(), lh: new Set() }, at = { rh: new Map(), lh: new Map() };
     const val = (u) => {
       if (u.orn) return u.sc;
-      const x = u.x, side = x.role === 'acc' || x.role === 'inner';
+      const x = u.x, side = x.role === 'acc' || x.role === 'inner' || x.role === 'deco';
       let v = u.sc;
       if (side && !pcs[u.h].has(mod(x.midi, 12))) v += 40;
       const same = at[u.h].get(x.t);
