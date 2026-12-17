@@ -1115,7 +1115,7 @@ function validatePiece(pc) {
 const S = {
   seed: 0, exs: [], levelStart: [], ev: [], bars: [], systems: [],
   cur: { ex: 0, bar: 0 },
-  settings: { speed: 100, metro: false, sound: 'all', hand: 'both', loop: false, cont: true, scroll: true, kbd: true, vol: 80, scale: 100, follow: false, midiSound: false, countIn: 1, fing: true },
+  settings: { speed: 100, metro: false, sound: 'all', hand: 'both', loop: false, cont: true, scroll: true, kbd: true, vol: 80, scale: 100, follow: false, midiSound: false, countIn: 1, cnum: true, fing: true },
 };
 // 一行谱的逻辑宽度预算：触屏设备按横屏的长边计算，保证横屏时音符不会太小
 function lineBudget() {
@@ -1798,6 +1798,13 @@ function clearHighlights() {
 /* ---- 光标与滚动 ---- */
 const cursor = { el: null, badge: null, x: 0, y: 0, h: 0, tx: 0, ty: 0 };
 let ancPrev = null;
+// 光标下面的拍点数字：每小节从 0 数起，一个八分音符加 1（4/4 是 0–7），给眼睛一个均匀的节奏参照
+function setCNum(tick, len) {
+  const el = cursor.num; if (!el) return;
+  if (tick == null || !S.settings.cnum) { if (cursor.numTxt !== '') { el.style.display = 'none'; cursor.numTxt = ''; } return; }
+  const n = String(clamp(Math.floor(tick / 12 + 1e-6), 0, Math.max(0, Math.ceil(len / 12 - 1e-6) - 1)));
+  if (cursor.numTxt !== n) { el.textContent = n; el.style.display = 'block'; cursor.numTxt = n; }
+}
 function cursorXForBar(bar, tick) {
   const a = bar.anchors; if (!a) return 0;
   for (let i = 0; i < a.length - 1; i++) {
@@ -1826,6 +1833,7 @@ function placeIdleCursor() {
   const bar = ex.bars[S.cur.bar];
   if (bar.sysIdx === undefined) return;
   setCursor(bar.sysIdx, bar.anchors[0][1], true);
+  setCNum(null);
   updateStatus(bar);
 }
 // 翻页：把某首练习整屏显示（播放中不滚动，只在换曲时翻页）
@@ -1865,6 +1873,7 @@ function frame() {
         const x = inCount ? bar.anchors[0][1] : cursorXForBar(bar, (t - bar.t0) / spt(ex));
         if (S.settings.scroll && bar.ex !== P.shownEx) flipTo(bar.ex);
         setCursor(bar.sysIdx, x, false);
+        setCNum(inCount ? null : (t - bar.t0) / spt(ex), bar.len);
         // 预备拍倒数：还剩几拍
         if (inCount) {
           const beatDur = ex.ts.beat * spt(ex);
@@ -2051,7 +2060,7 @@ async function connectMidi() {
 }
 const FOL = { idx: 0, need: new Set(), got: new Set(), timer: null, x: 0 };
 function startFollow() {
-  P.mode = 'follow'; P.playing = true; FOL.clk = null; FOL.ending = false;
+  P.mode = 'follow'; P.playing = true;
   const ex = S.exs[S.cur.ex];
   FOL.idx = lowerBound(S.ons, ex.bars[S.cur.bar].t0);
   if (LM.active) FOL.idx = lowerBound(S.ons, learnFollowStartT0());
@@ -2061,8 +2070,6 @@ function startFollow() {
 function prepFollow() {
   if (FOL.timer) { clearTimeout(FOL.timer); FOL.timer = null; }
   const o = S.ons[FOL.idx];
-  const glide = LM.active && learnGlide();
-  if (glide && (!o || o.t0 >= LM.endT0 - 1e-6)) { FOL.need = new Set(); FOL.got = new Set(); FOL.ending = true; return; }   // 光标按原速走完最后一小节再结束这遍
   if (!o && LM.active) { learnFollowPassEnd(); return; }
   if (!o && !LM.active && !S.settings.loop && S.settings.cont && exPct(P.curEx) !== null && !exPass(P.curEx)) {   // 最后一首没过关：也重弹
     showScore(P.curEx, true); FOL.idx = lowerBound(S.ons, S.exs[P.curEx].startT0); resetScore(P.curEx); return prepFollow();
@@ -2081,7 +2088,6 @@ function prepFollow() {
   FOL.need = followNeedOf(o); FOL.got = new Set(); FOL.t1 = null;
   for (const e of o.evs) if (practiceHand(e.hand) && e.el) e.el.classList.add('expect');
   updateStatus(o.bar);
-  if (glide) return;   // 提示和自己这只手没音的拍子都由 glideFrame 按时钟处理
   if (FOL.need.size && LM.active) FOL.timer = setTimeout(followHint, 3000);
   if (!FOL.need.size) {
     playOthers(o);
@@ -2143,12 +2149,7 @@ function followNote(m) {
       for (const e of o.evs) if (practiceHand(e.hand) && e.art !== 'a.') for (const n of e.notes) {
         if (n.midi !== m || n.tieStop) continue;
         const len = (n.tieDur || e.dur) * k;
-        if (len <= 24 * k * 1.01) continue;
-        // 谱上另一个声部在这个音还响着时又弹同一个键（例如长和弦里的 A 按着、上面的旋律又弹 A）：
-        // 只能先抬起来再弹，所以只要求按到再弹之前
-        let hold = HOLD_FRAC * len;
-        for (let j = FOL.idx + 1; j < S.ons.length && S.ons[j].t0 < o.t0 + hold - 1e-6; j++) if (followNeedOf(S.ons[j]).has(m)) { hold = HOLD_FRAC * (S.ons[j].t0 - o.t0); break; }
-        MIDI.down.set(m, { sc, e, follow: true, until: performance.now() / 1000 + hold });
+        if (len > 24 * k * 1.01) MIDI.down.set(m, { sc, e, follow: true, until: performance.now() / 1000 + HOLD_FRAC * len });
       }
     }
     if ([...FOL.need].every((x) => FOL.got.has(x))) {
@@ -2156,14 +2157,8 @@ function followNote(m) {
       // 学曲子按原速判节拍：和上一个起音点隔的时间与谱上（原速）差太多，这个音画成橙色
       let late = false;
       if (sc && sc.tim && LM.active && learnTimed()) {
-        if (FOL.clk && learnGlide()) {
-          // 光标按原速走：和光标走到这个音的时刻比
-          late = Math.abs(FOL.t1 - folWall(o.t0)) > TIM.win; if (late) sc.tbad++;
-          if (FOL.clk.frozen) FOL.clk = { w: FOL.t1, t: o.t0 };   // 停下来等过：从你弹下去的时刻接着按原速走
-        } else {
-          const p = sc.tim[sc.tim.length - 1];
-          if (p) { late = Math.abs(FOL.t1 - p.at - (o.t0 - p.t0)) > TIM.win; if (late) sc.tbad++; }
-        }
+        const p = sc.tim[sc.tim.length - 1];
+        if (p) { late = Math.abs(FOL.t1 - p.at - (o.t0 - p.t0)) > TIM.win; if (late) sc.tbad++; }
         sc.tim.push({ t0: o.t0, at: FOL.t1 });
       }
       for (const e of o.evs) if (practiceHand(e.hand) && e.el) { e.el.classList.remove('expect'); e.el.classList.add(late ? 'early' : 'hit'); }
@@ -2176,7 +2171,6 @@ function followNote(m) {
 }
 function flashKey(m) { const k = KBD.keys[m]; if (!k) return; k.classList.add('bad'); setTimeout(() => k.classList.remove('bad'), 250); }
 function followFrame(dt) {
-  if (FOL.clk && LM.active && learnGlide()) return glideFrame();
   const o = S.ons[FOL.idx]; if (!o) return;
   const bar = o.bar;
   if (!S.rendered.has(bar.ex) || !S.rendered.has(bar.ex + 1)) { ensureRendered(bar.ex); ensureRendered(bar.ex + 1); }
@@ -2184,47 +2178,8 @@ function followFrame(dt) {
   FOL.x = cursor.sys === bar.sysIdx ? lerp(FOL.x, x, Math.min(1, dt * 14)) : x;
   if (S.settings.scroll && bar.ex !== P.shownEx) flipTo(bar.ex);
   setCursor(bar.sysIdx, FOL.x, false);
+  setCNum(o.pos, bar.len);
   cursor.badge.style.display = 'none';
-}
-
-// 定制视奏的等待模式：光标和节拍器按原速往前走（FOL.clk 是谱上时间和真实时间的对应），
-// 走到还没弹的音、过了判定窗口还没弹，就停下来等你（frozen），弹下去后从那一刻接着按原速走
-function folWall(t0) { const c = FOL.clk; return c.w + (t0 - c.t) / factor(); }
-function folTau(w) { const c = FOL.clk; return c.frozen ? c.t : c.t + (w - c.w) * factor(); }
-function glideFrame() {
-  const nowW = performance.now() / 1000, c = FOL.clk;
-  let o = S.ons[FOL.idx];
-  let tau = folTau(nowW);
-  if (FOL.ending) { if (tau >= LM.endT0 - 1e-6) { FOL.ending = false; learnFollowPassEnd(); return; } }
-  else if (!o) return;
-  else if (!FOL.need.size) { if (tau >= o.t0) { playOthers(o); FOL.idx++; prepFollow(); } }
-  else if (!c.frozen && tau > o.t0 + TIM.win) { FOL.clk = { w: nowW, t: o.t0 + TIM.win, frozen: true }; tau = FOL.clk.t; if (!FOL.timer) FOL.timer = setTimeout(followHint, 2500); }
-  const stop = FOL.ending ? LM.endT0 : o.t0;
-  // 节拍器：只排到下一个还没弹的音为止（后面可能要停下来等）
-  if (S.settings.metro && AU.ctx && !FOL.clk.frozen) {
-    const ctxNow = AU.ctx.currentTime;
-    while (FOL.bi < FOL.beats.length) {
-      const b = FOL.beats[FOL.bi];
-      if (b.t > stop + 1e-6) break;
-      const w = folWall(b.t);
-      if (w > nowW + 0.12) break;
-      if (w > nowW - 0.05) AU.click(ctxNow + Math.max(0, w - nowW), b.strong);
-      FOL.bi++;
-    }
-  }
-  const td = Math.min(tau, stop);
-  const sb = FOL.cin;
-  const inCount = td < sb.t0 - 1e-6;
-  const bar = inCount ? sb : barAtT0(Math.max(td, sb.t0));
-  if (!bar) return;
-  const ex = S.exs[bar.ex];
-  if (!S.rendered.has(bar.ex) || !S.rendered.has(bar.ex + 1)) { ensureRendered(bar.ex); ensureRendered(bar.ex + 1); }
-  if (S.settings.scroll && bar.ex !== P.shownEx) flipTo(bar.ex);
-  const tick = inCount ? 0 : (td - bar.t0) / spt(ex);
-  setCursor(bar.sysIdx, inCount ? bar.anchors[0][1] : cursorXForBar(bar, Math.min(tick, bar.len)), false);
-  if (inCount) { const beatDur = ((bar.ts || ex.ts).beat * spt(ex)) / factor(); cursor.badge.textContent = String(Math.max(1, Math.ceil((sb.t0 - td) / beatDur - 1e-6))); cursor.badge.style.display = 'block'; }
-  else cursor.badge.style.display = 'none';
-  if (lastStatusBar !== bar) { lastStatusBar = bar; updateStatus(bar); }
 }
 
 /* ======================= 屏幕键盘 ======================= */
@@ -2318,7 +2273,7 @@ function loadSettings() {
 function applySettingsToUI() {
   const st = S.settings;
   $('cMetro').checked = st.metro; $('selSound').value = st.sound; $('selHand').value = st.hand; $('cLoop').checked = st.loop;
-  $('cCont').checked = st.cont; $('cScroll').checked = st.scroll; $('cKbd').checked = st.kbd; $('cFing').checked = st.fing !== false; $('vol').value = st.vol; $('zoom').value = st.scale;
+  $('cCont').checked = st.cont; $('cScroll').checked = st.scroll; $('cKbd').checked = st.kbd; $('cNum').checked = st.cnum !== false; $('cFing').checked = st.fing !== false; $('vol').value = st.vol; $('zoom').value = st.scale;
   $('cMidiSound').checked = st.midiSound; $('selCount').value = String(st.countIn || 1);
   document.body.classList.toggle('nokbd', !st.kbd);
   updateHandDim();
@@ -2370,6 +2325,7 @@ function initUI() {
   $('cLoop').onchange = (e) => { S.settings.loop = e.target.checked; saveSettings(); };
   $('cCont').onchange = (e) => { S.settings.cont = e.target.checked; saveSettings(); };
   $('cScroll').onchange = (e) => { S.settings.scroll = e.target.checked; saveSettings(); };
+  $('cNum').onchange = (e) => { S.settings.cnum = e.target.checked; if (!e.target.checked) setCNum(null); saveSettings(); };
   $('cFing').onchange = (e) => { S.settings.fing = e.target.checked; saveSettings(); rerender(); };
   $('cKbd').onchange = (e) => { S.settings.kbd = e.target.checked; document.body.classList.toggle('nokbd', !e.target.checked); saveSettings(); rerender(); };
   $('selCount').onchange = (e) => { S.settings.countIn = +e.target.value; saveSettings(); if (P.playing) stopPlay(true); buildTimeline(); computeSystemGeometry(); };
@@ -2441,7 +2397,7 @@ async function rerender() {
 
 async function main() {
   const initHash = location.hash;   // 每首曲子的链接（#pop=… / #z=…），在生成乐谱改写网址之前先记下
-  cursor.el = $('cursor'); cursor.badge = $('cbadge');
+  cursor.el = $('cursor'); cursor.badge = $('cbadge'); cursor.num = $('cnum');
   // MIDI 状态：设置面板里始终显示一行，方便在 iPhone 等设备上确认浏览器到底有没有提供 Web MIDI
   const coarse = window.matchMedia && matchMedia('(pointer:coarse)').matches;
   const midiInfo = () => {

@@ -948,288 +948,21 @@ function learnPrepChords(piece) {
       const first = evs.find((e) => !e.rest); if (first) first.chordName = name;
       skel.push(...evs);
     }
-    bar.chSegs = segs.filter((sg) => sg.c).map((sg) => ({ pos: sg.pos, len: sg.len, name: chordLabel(sg.c, bar.key) }));
     bar.lhSkel = skel; bar.clefSkel = { rh: bar.clef.rh, lh: 'bass' };
     bar.nSkel = skel.filter((e) => !e.rest).length;
   }
   const tmp = piece.bars.map((b) => ({ key: b.key, rh: [], lh: b.lhSkel }));
   finishTies(tmp); computeAccidentals(tmp);
 }
-// 谱上显示哪个版本：'full' 原谱；'skel' 左手骨架；'r3' 定制视奏第 3 轮。换了返回 true（要重新排版）
-function learnUseView(v) {
-  if ((LM.view || 'full') === v) return false;
-  const R = v[0] === 'r' ? svBuild(LM.piece, +v.slice(1)) : null;
-  LM.bars.forEach((b, i) => {
-    b.rh = R ? R.rh[i] : b.rhFull || b.rh;
-    b.lh = R ? R.lh[i] : v === 'skel' && b.lhSkel ? b.lhSkel : b.lhFull || b.lh;
-    b.clef = v === 'skel' && b.lhSkel ? b.clefSkel : b.clefFull || b.clef;
-  });
-  LM.view = v; LM.skel = v === 'skel';
-  if (LM.piece.course) fingerApply(LM.piece, LM.data.finger !== false);   // 每一轮的谱不一样，指法重新算
+// 学习计划的“左手骨架”一步时，谱上的左手换成骨架；离开这一步换回原谱。换了返回 true（要重新排版）
+function learnUseSkel(on) {
+  on = !!on;
+  if (!!LM.skel === on) return false;
+  for (const b of LM.bars) if (b.lhSkel) { b.lh = on ? b.lhSkel : b.lhFull; b.clef = on ? b.clefSkel : b.clefFull; }
+  LM.skel = on;
   return true;
 }
-function learnUseSkel(on) { return learnUseView(on ? 'skel' : 'full'); }
-function learnWantView() {
-  const st = planOn() && !planDone() ? planStep() : null;
-  if (!st) return 'full';
-  return st.kind === 'skel' ? 'skel' : st.kind === 'sv' ? 'r' + st.round : 'full';
-}
 function planWantSkel() { const st = planOn() && !planDone() ? planStep() : null; return !!st && st.kind === 'skel'; }
-
-/* ---------------- 定制视奏 ----------------
- * 把原谱分成 8 小节一段（相邻两段首尾重叠 2 小节，最后一段和结尾对齐），一轮一轮地弹，全部用等待模式：
- * 第 1 轮每小节 4–5 个音，以后每轮每小节多 1 个音（已经和原谱一样的小节不变），最后一轮就是原谱。
- * 每小节留哪些音，按“听起来像不像原曲”排先后：
- *   1. 旋律（右手最高的音；写成八度的取下面那个音）落在第 1、3 拍、第 2、4 拍上的，时值长的优先；
- *   2. 每个和弦的低音（左手在这个和弦里弹的第一个音的最低音）；
- *   3. 旋律落在八分音符上的；
- *   4. 左手伴奏：落在拍子上的、带来新音级（和弦里还没有的音）的优先；
- *   5. 旋律的十六分音符；左手的八分、十六分音符；
- *   6. 右手和弦里旋律下面的音，八度重叠的最后。
- * 留下的音延长到同一只手的下一个留下的音（原谱这只手连着响的地方才延长，休止符照留），
- * 所以少了音也还是连贯的，和原曲的和声、旋律走向一样。整小节一只手的音都留下时直接用原谱（包括原谱的声部写法）。 */
-const SV = { first: 5, len: 8, overlap: 2 };
-function svMetric(bar, pos) {
-  const ts = bar.ts || { len: bar.len, beat: 24 };
-  const L = ts.len, bt = ts.beat || 24;
-  const p = pos + (bar.gidx === 0 && bar.len < L ? L - bar.len : 0);   // 弱起小节按它在整小节里的位置算
-  if (p % L === 0) return 4;
-  if ((L / bt) % 2 === 0 && p % (L / 2) === 0) return 3;
-  if (p % bt === 0) return 2;
-  if (p % (bt / 2) === 0) return 1;
-  return 0;
-}
-// 给每小节的音排好先后（bar.svOrder，每项是一个“音”：一个键，或者一组装饰音），定第 1 轮留几个（bar.svC1）
-function svPrep(piece) {
-  const bars = piece.bars; let T = 0;
-  const all = { rh: [], lh: [] };
-  bars.forEach((bar, bi) => {
-    bar.rhFull = bar.rh;
-    for (const h of ['rh', 'lh']) {
-      const seen = new Map();
-      for (const e of h === 'rh' ? bar.rhFull : bar.lhFull) {
-        if (e.rest) continue;
-        e.notes.forEach((n) => {
-          if (n.tieStop) return;
-          const it = { h, bi, pos: e.pos, t: T + e.pos, end: T + e.pos + (n.tieDur || e.dur), midi: n.midi, n, stac: e.art === 'a.', v: e.v || 0 };
-          const k = e.pos + ':' + n.midi, o = seen.get(k);   // 两个声部同一时刻同一个音：只算一个
-          if (o) { o.end = Math.max(o.end, it.end); return; }
-          seen.set(k, it); all[h].push(it);
-        });
-      }
-    }
-    bar.svT0 = T; T += bar.len;
-  });
-  for (const h of ['rh', 'lh']) {
-    const A = all[h]; A.sort((a, b) => a.t - b.t || a.midi - b.midi);
-    // 装饰音（比三十二分音符还短、紧接着一个音的一串音）：和后面那个主音一组；去掉时主音挪到装饰音的位置
-    for (const x of A) if (x.end - x.t <= 3 + 1e-6) x.orn = true;
-    for (const y of A) {
-      if (y.orn) continue;
-      const g = []; let t = y.t, o;
-      while ((o = A.find((z) => z.orn && !z.main && Math.abs(z.end - t) < 1e-6 && z.bi === y.bi))) { g.unshift(o); t = o.t; }
-      if (g.length) { g.forEach((z) => { z.main = y; }); y.ornGroup = g; y.ornFrom = t; }
-    }
-    for (const x of A) if (x.orn && !x.main) x.orn = false;
-  }
-  // 右手有两个声部的小节：先开始的那个声部是主旋律；另一个声部在主旋律的音还按着时弹的（例如第 3 小节长和弦按着、上面的十六分音符）是装饰声部，排在左手伴奏后面
-  for (let bi = 0; bi < bars.length; bi++) {
-    const its = all.rh.filter((x) => x.bi === bi && !x.orn);
-    const vs = [...new Set(its.map((x) => x.v))];
-    if (vs.length < 2) continue;
-    const first = (v) => Math.min(...its.filter((x) => x.v === v).map((x) => x.t));
-    const main = vs.reduce((a, b) => (first(b) < first(a) ? b : a));
-    const mi = its.filter((x) => x.v === main);
-    for (const x of its) if (x.v !== main && mi.some((y) => y.t < x.t - 1e-6 && y.end > x.t + 1e-6)) x.deco = true;   // 主声部按着的时候弹的才算装饰
-  }
-  // 旋律：右手主声部每一刻新弹的最高音（不低于还在响的右手音，低于的话是内声部）。
-  // 原谱旋律常写成八度：能取下面那个音（拇指弹的，和过渡版一样）就取下面的，加线少、手不用往高处跑；
-  // 但同一句里不来回换八度（换了旋律的走向就变了）：只有中间有休止、或者原谱只有高音的地方才换
-  const byT = new Map();
-  for (const it of all.rh) { if (it.orn || it.deco) continue; const g = byT.get(it.t); if (g) g.push(it); else byT.set(it.t, [it]); }
-  const mo = [];
-  for (const [t, g] of [...byT].sort((a, b) => a[0] - b[0])) {
-    const top = g.reduce((a, b) => (b.midi > a.midi ? b : a));
-    const held = all.rh.filter((x) => !x.orn && !x.deco && x.t < t && x.end > t + 1e-6).reduce((m, x) => Math.max(m, x.midi), -1);
-    for (const it of g) it.role = 'inner';
-    if (top.midi < held) continue;
-    const low = g.find((it) => it.midi === top.midi - 12);
-    mo.push({ t, g, c: low ? [top, low] : [top], end: top.end });
-  }
-  // 动态规划：选高音（有低音可选时）+3；相邻两个旋律音一个取低一个取高（走向变了）+10，中间隔着一拍以上的休止不算
-  const INF = 1e9; let cost = [0, INF], back = [];
-  mo.forEach((o, i) => {
-    const nc = [INF, INF], nb = [0, 0];
-    for (let c = 0; c < o.c.length; c++) {
-      const own = c === 0 && o.c.length > 1 ? 3 : 0;
-      for (let p = 0; p < 2; p++) {
-        if (cost[p] >= INF) continue;
-        const gap = i > 0 && o.t - mo[i - 1].end >= 24 - 1e-6;
-        const v = cost[p] + own + (i > 0 && !gap && p !== c ? 10 : 0);
-        if (v < nc[c]) { nc[c] = v; nb[c] = p; }
-      }
-    }
-    cost = nc; back.push(nb);
-  });
-  for (let i = mo.length - 1, c = cost[1] < cost[0] ? 1 : 0; i >= 0; c = back[i][c], i--) {
-    const o = mo[i], mel = o.c[Math.min(c, o.c.length - 1)];
-    mel.role = 'mel';
-    for (const it of o.g) if (it !== mel && mod(it.midi - mel.midi, 12) === 0) it.oct = true;
-  }
-  bars.forEach((bar, bi) => {
-    const its = [...all.rh, ...all.lh].filter((x) => x.bi === bi && !x.orn);
-    const lh = its.filter((x) => x.h === 'lh');
-    lh.forEach((x) => { x.role = 'acc'; });
-    its.forEach((x) => { if (x.deco) x.role = 'deco'; });
-    // 和弦的低音：每个和弦段里左手第一次弹的最低音；第一拍左手的最低音也算
-    const firstLow = (a, b) => { const g = lh.filter((x) => x.pos >= a && x.pos < b); if (!g.length) return; const p0 = Math.min(...g.map((x) => x.pos)); g.filter((x) => x.pos === p0).reduce((m, x) => (x.midi < m.midi ? x : m)).role = 'bass'; };
-    for (const sg of bar.chSegs || []) firstLow(sg.pos, sg.pos + sg.len);
-    firstLow(0, 1);
-    const units = its.map((x) => {
-      const t = x.ornFrom ?? x.t, m = svMetric(bar, t - bar.svT0), dur = x.end - t;
-      const sc = x.role === 'mel' ? (m >= 1 ? 1000 + 60 * m : 800) + Math.min(dur, 48) / 2
-        : x.role === 'bass' ? 900 + 60 * m
-        : x.role === 'acc' ? 700 + 60 * m - (m === 0 ? 60 : 0)
-        : x.role === 'deco' ? 600 + 60 * m - (m === 0 ? 60 : 0)
-        : 200 + 60 * m - (x.oct ? 50 : 0);
-      return { xs: [x], x, h: x.h, t, m, sc };
-    });
-    for (const x of its) if (x.ornGroup) units.push({ xs: x.ornGroup, x: x.ornGroup[0], h: x.h, t: x.ornGroup[0].t, m: 0, sc: -1e6, orn: true });   // 装饰音最后加
-    // 依次挑分数最高的。伴奏和内声部：带来这只手这小节还没有的音级的 +40；
-    // 叠在这只手已经留下的音上（变成和弦）的 −120，和低音同一时刻的八度重叠再 −50——先把音分散到不同的拍子上
-    const order = [], left = units.slice(), pcs = { rh: new Set(), lh: new Set() }, at = { rh: new Map(), lh: new Map() };
-    const val = (u) => {
-      if (u.orn) return u.sc;
-      const x = u.x, side = x.role === 'acc' || x.role === 'inner' || x.role === 'deco';
-      let v = u.sc;
-      if (side && !pcs[u.h].has(mod(x.midi, 12))) v += 40;
-      const same = at[u.h].get(x.t);
-      if (side && same) { v -= 120; if (same.some((y) => y.role === 'bass' && mod(y.midi - x.midi, 12) === 0)) v -= 50; }
-      return v;
-    };
-    while (left.length) {
-      let k = 0;
-      for (let i = 1; i < left.length; i++) {
-        const a = left[i], b = left[k], va = val(a), vb = val(b);
-        if (va > vb + 1e-9 || (Math.abs(va - vb) < 1e-9 && (a.t < b.t || (a.t === b.t && (a.h === 'rh' ? a.x.midi > b.x.midi : a.x.midi < b.x.midi))))) k = i;
-      }
-      const u = left.splice(k, 1)[0]; order.push(u);
-      for (const x of u.xs) { pcs[u.h].add(mod(x.midi, 12)); const g = at[u.h].get(x.t); if (g) g.push(x); else at[u.h].set(x.t, [x]); }
-    }
-    bar.svOrder = order;
-    const tsLen = (bar.ts && bar.ts.len) || bar.len;
-    let c1 = bar.len < tsLen - 1e-6 ? Math.max(2, Math.round((SV.first * bar.len) / tsLen)) : SV.first;
-    if (c1 === SV.first && order[c1 - 1] && order[c1 - 1].m === 0) c1--;   // 第 5 个音是十六分音符：第 1 轮只留 4 个
-    bar.svC1 = Math.min(order.length, c1);
-  });
-  piece._svAll = all; piece._sv = {};
-  piece.svRounds = Math.max(1, ...bars.map((b) => b.svOrder.length - b.svC1 + 1));
-}
-const svCount = (bar, r) => Math.min(bar.svOrder.length, bar.svC1 + Math.max(0, r - 1));
-// 第 r 轮的谱：{ rh: [每小节的事件], lh: [...] }
-function svBuild(piece, r) {
-  r = clamp(r, 1, piece.svRounds);
-  if (piece._sv[r]) return piece._sv[r];
-  const bars = piece.bars, N = bars.length, all = piece._svAll;
-  const keep = new Set();
-  bars.forEach((bar) => bar.svOrder.slice(0, svCount(bar, r)).forEach((u) => u.xs.forEach((x) => keep.add(x))));
-  const tOf = (x) => (x.ornGroup ? x.ornFrom : x.t);   // 减过音的小节不写装饰音：主音挪到装饰音的位置（装饰音最后才加，那时这只手这小节已经是原谱）
-  // 一只手整小节的音都留下 → 用原谱；有连音线连到相邻小节时，相邻小节也得是原谱（否则这小节也改写）
-  const orig = { rh: [], lh: [] };
-  for (const h of ['rh', 'lh']) {
-    const O = orig[h];
-    bars.forEach((bar, i) => { O[i] = bar.svOrder.every((u) => u.h !== h || keep.has(u.xs[0])); });
-    const tieIn = bars.map((bar) => { const src = h === 'rh' ? bar.rhFull : bar.lhFull; return src.some((e) => !e.rest && e.notes.some((n) => n.tieStop && n.tieFrom && !src.includes(n.tieFrom.e))); });
-    let ch = true;
-    while (ch) { ch = false; for (let i = 0; i < N; i++) if (O[i] && ((tieIn[i] && i > 0 && !O[i - 1]) || (i < N - 1 && !O[i + 1] && svTiesOut(bars[i], h)))) { O[i] = false; ch = true; } }
-  }
-  const out = { rh: [], lh: [] };
-  for (const h of ['rh', 'lh']) {
-    // 原谱这只手连着响的时间段
-    const cov = [];
-    for (const x of all[h]) { const c = cov[cov.length - 1]; if (c && x.t <= c[1] + 1e-6) c[1] = Math.max(c[1], x.end); else cov.push([x.t, x.end]); }
-    const covEnd = (t) => { for (const c of cov) if (c[0] <= t + 1e-6 && t < c[1] - 1e-6) return c[1]; return t; };
-    const ks = all[h].filter((x) => keep.has(x) && !x.orn && !orig[h][x.bi]).sort((a, b) => tOf(a) - tOf(b));
-    const ons = []; for (const x of ks) { const o = ons[ons.length - 1], t = tOf(x); if (o && o.t === t) o.xs.push(x); else ons.push({ t, bi: x.bi, xs: [x] }); }
-    const spans = ons.map((o, k) => {
-      let end = covEnd(o.t);
-      if (ons[k + 1]) end = Math.min(end, ons[k + 1].t);
-      for (let j = o.bi + 1; j < N && bars[j].svT0 < end; j++) if (orig[h][j]) { end = Math.min(end, bars[j].svT0); break; }   // 不伸进用原谱的小节
-      if (o.xs.every((x) => x.stac)) end = Math.min(end, Math.max(...o.xs.map((x) => x.end)));
-      end = Math.max(end, Math.max(...o.xs.map((x) => Math.min(x.end, ons[k + 1] ? ons[k + 1].t : x.end))));
-      return { t: o.t, end, xs: o.xs.slice().sort((a, b) => a.n.d - b.n.d), stac: o.xs.every((x) => x.stac) };
-    });
-    let si = 0, prevE = null;
-    bars.forEach((bar, i) => {
-      const src = h === 'rh' ? bar.rhFull : bar.lhFull;
-      if (orig[h][i]) { out[h][i] = src; prevE = null; return; }
-      const b0 = bar.svT0, b1 = b0 + bar.len, evs = [];
-      let x = b0;
-      while (si < spans.length && spans[si].end <= b0 + 1e-6) si++;
-      for (let k = si; k < spans.length && spans[k].t < b1 - 1e-6; k++) {
-        const sp = spans[k], s = Math.max(sp.t, b0), e = Math.min(sp.end, b1);
-        if (s > x + 1e-6) { evs.push(...skelEvents(null, x - b0, s - x, bar.key)); prevE = null; }
-        const cont = sp.t < b0 && prevE && prevE.span === sp;
-        let last = cont ? prevE.e : null;
-        for (const pc of skelPieces(s - b0, e - s)) {
-          const ev = { pos: pc.pos, dur: pc.dur, rest: false, code: pc.code, dots: pc.dots, v: 0, notes: sp.xs.map((y) => ({ d: y.n.d, a: y.n.a, midi: y.midi })) };
-          if (sp.stac && !last) ev.art = 'a.';
-          if (last) ev.notes.forEach((n, j) => { n.tieStop = true; n.tieFrom = { e: last, i: j }; last.notes[j].tieStart = true; last.notes[j].tieTo = { e: ev, i: j }; });
-          evs.push(ev); last = ev;
-        }
-        prevE = { span: sp, e: last };
-        x = e;
-      }
-      if (x < b1 - 1e-6) { evs.push(...skelEvents(null, x - b0, b1 - x, bar.key)); prevE = null; }
-      out[h][i] = evs;
-    });
-  }
-  // 和弦名：写在这个和弦段里左手第一个音上（原谱的小节本来就有）
-  bars.forEach((bar, i) => {
-    if (orig.lh[i]) return;
-    for (const sg of bar.chSegs || []) {
-      const L = out.lh[i];
-      const e = L.find((e) => !e.rest && e.pos >= sg.pos && e.pos < sg.pos + sg.len && e.notes.some((n) => !n.tieStop)) || L.find((e) => e.pos === sg.pos);
-      if (e) e.chordName = sg.name;
-    }
-  });
-  const tmp = bars.map((bar, i) => ({ key: bar.key, rh: orig.rh[i] ? [] : out.rh[i], lh: orig.lh[i] ? [] : out.lh[i] }));
-  finishTies(tmp); computeAccidentals(tmp);
-  return (piece._sv[r] = out);
-}
-// 这小节这只手有没有连音线连到下一小节
-function svTiesOut(bar, h) { return (h === 'rh' ? bar.rhFull : bar.lhFull).some((e) => !e.rest && e.notes.some((n) => n.tieTo && n.tieTo.e !== e && !(h === 'rh' ? bar.rhFull : bar.lhFull).includes(n.tieTo.e))); }
-// 定制视奏的步骤：第 1 轮每段都弹；以后每轮只弹这一轮有变化的段
-function svPlan(piece) {
-  const bars = piece.bars, n = bars.length;
-  const tsLen = (b) => (b.ts && b.ts.len) || b.len;
-  const pick = n > 1 && bars[0].len < tsLen(bars[0]) - 1e-6 ? 1 : 0;
-  const segs = []; let a = 1;
-  for (;;) {
-    const b = a + SV.len - 1 + (a === 1 ? pick : 0);
-    if (b >= n) { segs.push({ a, b: n }); break; }
-    segs.push({ a, b }); a = b - SV.overlap + 1;
-  }
-  const last = segs[segs.length - 1];   // 最后一段不够 8 小节：往前多重叠几小节
-  if (segs.length > 1 && last.b - last.a + 1 < SV.len) last.a = Math.max(1, n - SV.len + 1);
-  const steps = [];
-  for (let r = 1; r <= piece.svRounds; r++) for (const sg of segs) {
-    const bs = bars.slice(sg.a - 1, sg.b);
-    if (r > 1 && !bs.some((b) => svCount(b, r) > svCount(b, r - 1))) continue;
-    steps.push({ kind: 'sv', round: r, a: sg.a, b: sg.b, hand: 'both', wait: true, timed: true, glide: true, need: 1, speed: 100, nmax: Math.max(...bs.map((b) => svCount(b, r))), full: bs.every((b) => svCount(b, r) === b.svOrder.length) });
-  }
-  return { segs, steps };
-}
-async function svOpen() {
-  const r = await learnLoadBytes(await inflateRaw(b64urlToBytes(SONGS.full)), 'score');
-  const id = r.id + 'sv', name = `${r.name} · 定制视奏`;
-  if (!(pieceList().some((p) => p.id === id) && (await IDB.get('piece:' + id)))) {
-    const rec = await IDB.get('piece:' + r.id);
-    await IDB.put('piece:' + id, Object.assign({}, rec, { name, course: 'sv' }));
-    const list = pieceList().filter((p) => p.id !== id); list.unshift({ id, name, kind: rec.kind, bars: r.n, added: today() }); lsSet('sr.pieces', list);
-  }
-  await learnEnter(id);
-}
 
 /* ---------------- 分页 ---------------- */
 function learnPages(piece) {
@@ -1389,7 +1122,7 @@ function planMigrateIdx(steps, i) {
 function planListening() { const st = planOn() && !planDone() ? planStep() : null; return !!st && st.kind === 'listen'; }
 // 本步 App 出什么声：示范（只弹我练的手）或不出声。等待模式没连 MIDI 时改成慢速示范
 function planSound(st) { if (st.wait) return MIDI.connected ? 'none' : (st.hand === 'both' ? 'none' : 'mine'); return st.sound || 'none'; }
-function planMetro(st) { if (st.glide && MIDI.connected) return true; if (st.wait) return !MIDI.connected && st.hand === 'both'; return st.kind !== 'listen' && (st.hand === 'both' || !!st.metro); }
+function planMetro(st) { if (st.wait) return !MIDI.connected && st.hand === 'both'; return st.kind !== 'listen' && (st.hand === 'both' || !!st.metro); }
 function planOn() { return LM.active && LM.data && LM.data.method === 'plan' && LM.plan && LM.plan.steps.length > 0; }
 function planIdx() { return clamp(LM.data.plan.i, 0, LM.plan.steps.length - 1); }
 function planStep() { return planOn() ? LM.plan.steps[planIdx()] : null; }
@@ -1405,7 +1138,6 @@ function learnTimed() { const st = planOn() && !planDone() ? planStep() : null; 
 const TIM = { win: 0.25, tempo: 0.1 };
 function pieceBpm() { const ex = S.exs[P.curEx] || S.exs[0]; return ex ? ex.bpm : 80; }
 function planStepLabel(st) {
-  if (st.kind === 'sv') return `第${st.round}轮 · 第${st.a}–${st.b}小节 · 每小节≤${st.nmax}音${st.full ? '（原谱）' : ''} · ${planSpeedText(st)}`;
   const pre = { join: '连接 ', run: '大段 ', whole: '整首 ', review: '复习 ', learn: '', listen: '', skel: '骨架 ' }[st.kind];
   return `${pre}第${st.a}–${st.b}小节 · ${HAND_CN[st.hand]} · ${planSpeedText(st)}`;
 }
@@ -1415,7 +1147,6 @@ function planWhy(st) {
   if (st.kind === 'run') return `把这几段连成一大段（第 ${st.a}–${st.b} 小节）。`;
   if (st.kind === 'whole') return '所有段落都学过了：整首连起来。';
   if (st.kind === 'review') return '这一段和前面学过的小节基本一样，双手直接复习。';
-  if (st.kind === 'sv') return `定制视奏第 ${st.round}/${LM.piece.svRounds} 轮：${st.full ? '这一段已经是原谱了。' : `谱是从原谱里挑音减出来的${st.round === 1 ? '：每小节只留 4–5 个音——旋律的主要音和每个和弦的低音，听起来就是原曲的样子' : '：每小节比上一轮多 1 个音（已经和原谱一样的小节不变）'}，这一段每小节最多 ${st.nmax} 个音。`}8 小节一段，相邻两段首尾重叠 2 小节。双手，等待模式，App 不出声。${MIDI.connected ? glideWhy() : ''}`;
   if (st.kind === 'skel') return `左手骨架：谱上的左手换成了简化版——每个和弦先弹低音，再按住整个和弦（谱上方写着和弦名）。先把这几小节的和弦和低音走向记住，后面再弹原谱的分解和弦。右手不出声，谱上画成浅色。${MIDI.connected ? timedWhy() : ''}`;
   if (st.kind === 'listen') return `先不弹：听 App 把${HAND_CN[st.hand]}这一段原速弹一遍，看着谱和指法，记住它该是什么声音。听完自动进下一步。`;
   if (st.hand !== 'both') {
@@ -1427,8 +1158,7 @@ function planWhy(st) {
   if (st.wait) return MIDI.connected ? `双手合起来，等待模式：你弹对了光标才往前走，App 不出声。${timedWhy()}` : '双手合起来，慢速，先找准两只手的配合。';
   return `双手跟着节拍器弹，${planSpeed(st)}%。`;
 }
-function glideWhy() { return `开头 App 打一小节预备拍，然后光标按原速（♩=${Math.round(pieceBpm())}）往前滑，节拍器跟着打拍子（不想听节拍器可以把“节拍器”勾掉）。光标走到音上时弹下去，前后 ${TIM.win} 秒以内算准时；你还没弹，光标和节拍器就停在那个音上等你，弹对了从那里接着走，这个音算不准时。按分级练习的标准判，弹对 1 遍就过关。不准时或抬早的音画成橙色。`; }
-function timedWhy(need = 3) { return `开头 App 按原速打一小节拍子；跟着这个速度弹（♩=${Math.round(pieceBpm())}），按分级练习的标准判，${need > 1 ? `连续弹对 ${need} 遍` : '弹对 1 遍就'}过关。没弹准之前可以慢慢弹，只是那遍不计。不准时或抬早的音画成橙色。`; }
+function timedWhy() { return `开头 App 按原速打一小节拍子；跟着这个速度弹（♩=${Math.round(pieceBpm())}），按分级练习的标准判，连续弹对 3 遍过关。没弹准之前可以慢慢弹，只是那遍不计。不准时或抬早的音画成橙色。`; }
 // 把本步的设置套上：范围、哪只手、声音、等待模式、速度、节拍器
 function planApply() {
   const st = planStep(); if (!st) return;
@@ -1726,10 +1456,6 @@ function fgCompute(piece, segs) {
 }
 // 决定谱上显示哪些指法：原谱的总是显示，自动算的可以关掉
 function fingerApply(piece, on) {
-  if (piece.course && piece._fgView !== LM.view) {   // 定制视奏：谱上是哪一轮就按哪一轮的音算
-    for (const b of piece.bars) for (const h of ['rh', 'lh']) for (const e of b[h]) { delete e.fgAll; delete e.fgAuto; }
-    piece._fg = null; piece._fgView = LM.view;
-  }
   if (!piece._fg) fgCompute(piece, (LM.plan && LM.piece === piece ? LM.plan.segs : planSegments(piece.bars)));
   for (const b of piece.bars) for (const h of ['rh', 'lh']) for (const e of b[h]) {
     if (e.rest) continue;
@@ -1742,7 +1468,7 @@ function fingerApply(piece, on) {
 /* ---------------- 播放、评分 ---------------- */
 function learnStartPlay() {
   if (planOn() && !planDone()) planApply();
-  if (learnUseView(learnWantView())) { learnRebuild().then(() => startPlay()); return; }
+  if (learnUseSkel(planWantSkel())) { learnRebuild().then(() => startPlay()); return; }
   const R = learnSetRangeT0();
   let sb = LM.bars[R.a - 1];
   const cex = S.exs[S.cur.ex]; const cb = cex && cex.bars[S.cur.bar];
@@ -1755,7 +1481,7 @@ function learnStartPlay() {
   learnResetScore(sb.t0);
   if (S.settings.follow && MIDI.connected) {
     LM._followFrom = sb.t0; S.cur = { ex: sb.ex, bar: sb.bi }; startFollow(); LM._followFrom = null; learnFollowCountIn(); learnHudUpdate();
-    toast(learnGlide() ? `等待模式（光标按原速走）：App 不出声，开头打一小节预备拍，然后光标按原速（♩=${Math.round(pieceBpm())}）往前滑，节拍器跟着打拍子。光标走到音上就弹；你还没弹，光标和节拍器就停在那个音上等你，弹对了再从那里接着走（这个音算不准时）。按分级练习的标准弹对 1 遍过关；不准时或抬早的音画成橙色。停下来等了 3 秒，App 会弹一下这个音提示你` : learnTimed() ? `等待模式：App 不出声，光标停着等你，弹对了才往前走。开头 App 按原速打一小节拍子，跟着这个速度（♩=${Math.round(pieceBpm())}）弹，按分级练习的标准（音全对、没有错键、长音没抬早、每个音都准时）${planStep() && planStep().need === 1 ? '弹对 1 遍' : '连续 3 遍'}过关；不准时或抬早的音画成橙色。3 秒没按，App 会弹一下这个音提示你` : '等待模式：App 不出声，光标停着等你。按下谱上光标处的音，弹对了才往前走；3 秒没按，App 会弹一下这个音提示你', true);
+    toast(learnTimed() ? `等待模式：App 不出声，光标停着等你，弹对了才往前走。开头 App 按原速打一小节拍子，跟着这个速度（♩=${Math.round(pieceBpm())}）弹，按分级练习的标准（音全对、没有错键、长音没抬早、每个音都准时）连续 3 遍过关；不准时或抬早的音画成橙色。3 秒没按，App 会弹一下这个音提示你` : '等待模式：App 不出声，光标停着等你。按下谱上光标处的音，弹对了才往前走；3 秒没按，App 会弹一下这个音提示你', true);
     return;
   }
   P.mode = 'play';
@@ -1878,30 +1604,16 @@ function learnRestart(fn) {
     learnSetRangeT0(); S.cur = learnRangeStartCur(); placeIdleCursor(); learnPaint(); learnHudUpdate(); learnUpdatePanel();
     if (was) setTimeout(() => { if (LM.active && !P.playing) startPlay(); }, 900);
   };
-  if (LM.active && learnUseView(learnWantView())) learnRebuild().then(after); else after();   // 进出“左手骨架”一步、定制视奏换轮：换谱、重新排版
+  if (LM.active && learnUseSkel(planWantSkel())) learnRebuild().then(after); else after();   // 进出“左手骨架”一步：换左手、重新排版
 }
 // 按原速判节拍的等待模式：每遍开头打一小节拍子，让你知道原速有多快（光标照样等你）
 function learnFollowCountIn() {
-  FOL.clk = null; FOL.ending = false;
   if (!learnTimed() || !AU.ctx) return;
   const o = S.ons[FOL.idx]; if (!o) return;
   const ex = S.exs[o.ex]; const bts = o.bar.ts || ex.ts; const k = spt(ex);
   const now = AU.ctx.currentTime + 0.15;
   for (let b = 0; b < bts.len - 1e-6; b += bts.beat) AU.click(now + b * k, b === 0);
-  if (learnGlide()) {
-    // 光标从这一小节开头按原速走；预备拍打完正好走到小节线。节拍器的拍点：这一小节到练习范围的末尾
-    FOL.clk = { w: performance.now() / 1000 + 0.15 + bts.len * k, t: o.bar.t0 };
-    FOL.cin = o.bar; FOL.beats = []; FOL.bi = 0;
-    for (const bar of S.bars) {
-      if (bar.t1 <= o.bar.t0 + 1e-6 || bar.t0 >= LM.endT0 - 1e-6) continue;
-      const bt = bar.ts || S.exs[bar.ex].ts, kk = spt(S.exs[bar.ex]);
-      const off = bar.gidx === 0 && bar.len < bt.len ? bt.len - bar.len : 0;   // 弱起小节：拍子按它在整小节里的位置
-      for (let b = (bt.beat - (off % bt.beat)) % bt.beat; b < bar.len - 1e-6; b += bt.beat) FOL.beats.push({ t: bar.t0 + b * kk, strong: (b + off) % bt.len === 0 });
-    }
-  }
 }
-// 这一步是定制视奏：光标和节拍器按原速走（见 app.js 的 glideFrame）
-function learnGlide() { const st = planOn() && !planDone() ? planStep() : null; return !!(st && st.glide && MIDI.connected && st.timed); }
 function learnFollowPassEnd() {
   learnPassEnd({ full: LM.passFull });
   if (!P.playing) return;
@@ -1929,7 +1641,7 @@ function learnStatusText() {
   const judge = MIDI.connected ? '每遍结束自动判断（60 个音以内：没有漏音、错音不超过 1 个算弹对；更长的段落每 60 个音允许错 1 个）' : '没有连接 MIDI：每弹对一遍，点“✓ 这遍弹对了”';
   if (planDone()) return `学习计划 ${LM.plan.steps.length} 步全部完成。现在是整首自由循环；想再从头走一遍计划，点“从第 1 步重来”。`;
   if (planListening()) { const st = planStep(); return `学习计划第 ${planIdx() + 1}/${LM.plan.steps.length} 步：${planStepLabel(st)}。${planWhy(st)}`; }
-  if (planOn()) { const st = planStep(); return `学习计划第 ${planIdx() + 1}/${LM.plan.steps.length} 步：${planStepLabel(st)}。${planWhy(st)}` + `连续弹对 ${st.need} 遍过关，已经 ${D.streak}/${st.need}。` + (learnTimed() ? `弹对一遍 = 和分级练习一样：每个音都弹对、一个错键都没有；比四分音符长的音按够时值的六成才抬手（跳音不查）；每个音弹下去的时刻和该弹的时刻（${learnGlide() ? '光标按原速走到这个音的时刻' : '从上一个音按原速往后算'}）差不超过 ${TIM.win} 秒；另外整遍速度在原速 ±${Math.round(TIM.tempo * 100)}% 以内。` : `${judge}。`); }
+  if (planOn()) { const st = planStep(); return `学习计划第 ${planIdx() + 1}/${LM.plan.steps.length} 步：${planStepLabel(st)}。${planWhy(st)}` + `连续弹对 ${st.need} 遍过关，已经 ${D.streak}/${st.need}。` + (learnTimed() ? `弹对一遍 = 和分级练习一样：每个音都弹对、一个错键都没有；比四分音符长的音按够时值的六成才抬手（跳音不查）；每个音弹下去的时刻和该弹的时刻（从上一个音按原速往后算）差不超过 ${TIM.win} 秒；另外整遍速度在原速 ±${Math.round(TIM.tempo * 100)}% 以内。` : `${judge}。`); }
   if (D.method === 'ladder') return `速度阶梯：现在 ${S.settings.speed}%，第 ${R.a}–${R.b} 小节已连续弹对 ${D.streak}/${D.need} 遍。${judge}。`;
   if (D.method === 'back') return `从后往前：第 ${D.back.stage}/${learnBackStages()} 步，现在练第 ${R.a}–${R.b} 小节，已连续弹对 ${D.streak}/${D.need} 遍。${judge}。`;
   return `自由循环：第 ${R.a}–${R.b} 小节反复播放。${MIDI.connected ? '每遍结束显示成绩。' : ''}`;
@@ -1972,7 +1684,6 @@ async function learnLoadPieceData(id) {
   const piece = rec.kind === 'xml' ? parseMusicXML(rec.data) : rec.kind === 'pop909cl' ? pop909clToPiece(parseMidi(rec.data), rec.beat, rec) : rec.kind === 'pop909' ? pop909ToPiece(parseMidi(rec.data), rec.beat, rec) : midiToPiece(parseMidi(rec.data), rec.name);
   piece.title = rec.name || piece.title;
   learnPrepChords(piece);
-  if (rec.course === 'sv') { piece.course = 'sv'; svPrep(piece); }
   return piece;
 }
 async function learnEnter(id) {
@@ -1983,14 +1694,14 @@ async function learnEnter(id) {
   try { piece = await learnLoadPieceData(id); } catch (e) { $('loading').classList.remove('show'); toast('打不开：' + e.message); return false; }
   // 从视奏练习进来时记下视奏的速度，退出时恢复（刷新页面后直接回到学曲子时不能覆盖它）
   if (!LM.active && lsGet('sr.mode', 'sight') !== 'learn') { lsSet('sr.sightSpeed', S.settings.speed); lsSet('sr.sightPrefs', { hand: S.settings.hand, sound: S.settings.sound, metro: S.settings.metro }); }
-  LM.active = true; LM.id = id; LM.piece = piece; LM.bars = piece.bars; LM.skel = false; LM.view = 'full';
+  LM.active = true; LM.id = id; LM.piece = piece; LM.bars = piece.bars; LM.skel = false;
   LM.data = Object.assign(learnDefaults(piece.bars.length), lsGet('sr.learn.' + id, {}));
   LM.data.a = clamp(LM.data.a, 1, piece.bars.length); LM.data.b = clamp(LM.data.b, LM.data.a, piece.bars.length);
   if (!LM.data.planV) { LM.data.planV = 1; LM.data.method = 'plan'; LM.data.streak = 0; }   // 旧记录：默认改用学习计划
   if (!LM.data.plan) LM.data.plan = { i: 0 };
-  LM.plan = piece.course === 'sv' ? svPlan(piece) : planSteps(piece);
+  LM.plan = planSteps(piece);
   fingerApply(piece, LM.data.finger !== false);
-  if (LM.data.planV < 5 && !piece.course) {   // 旧进度对到新编号（固定速度 / 动态速度 / 没有左手骨架的计划）
+  if (LM.data.planV < 5) {   // 旧进度对到新编号（固定速度 / 动态速度 / 没有左手骨架的计划）
     let oi = LM.data.plan.i;
     if (LM.data.planV < 2) oi = planMigrateIdx(planSteps(piece, true).steps, oi);   // 更早的计划没有“先听一遍”
     const old = planSteps(piece, LM.data.planV < 3 ? true : LM.data.planV < 4 ? 'dyn' : 'v4').steps;
@@ -2006,7 +1717,7 @@ async function learnEnter(id) {
   document.body.classList.add('learning');
   S.settings.speed = LM.data.method === 'ladder' ? LM.data.ladder.speed : LM.data.speed; updateSpeedLabel();
   if (planOn() && !planDone()) planApply();
-  learnUseView(learnWantView());
+  learnUseSkel(planWantSkel());
   $('learnPanel').hidden = true;
   await learnRebuild(true);
   if (planOn() && !planDone()) toast(`学习计划第 ${planIdx() + 1}/${LM.plan.steps.length} 步：${planStepLabel(planStep())}。按 ▶ 开始`);
@@ -2102,7 +1813,6 @@ async function learnMakeLink() {
 
 /* ---------------- 内置曲目：只有《铁血丹心》（谱子打包在页面里，见 src/songs.js） ---------------- */
 async function builtinOpen(key) {
-  if (key === 'sv') return svOpen();
   if (!SONGS[key]) return;
   const r = await learnLoadBytes(await inflateRaw(b64urlToBytes(SONGS[key])), 'score');
   await learnEnter(r.id);
