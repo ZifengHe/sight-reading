@@ -118,7 +118,6 @@ body.nomidi .midi{display:none!important}
 .k.play{background:var(--accent)!important}
 .k.user{background:var(--accent2)!important}
 .k.bad{background:var(--bad)!important}
-#cnum{position:absolute;left:-4px;bottom:-2px;width:26px;height:20px;border-radius:10px;background:rgba(47,111,222,.92);color:#fff;font-weight:700;font-size:14px;line-height:20px;text-align:center;display:none;font-variant-numeric:tabular-nums}
 #recOv{position:fixed;inset:0;z-index:140;background:#f4f1ea}
 #recOv[hidden]{display:none}
 #recFrame{width:100%;height:100%;border:0;display:block}
@@ -225,7 +224,6 @@ body.nomidi .midi{display:none!important}
       <label><input type="checkbox" id="cScroll" checked> 换曲自动翻页</label>
       <label>预备拍 <select id="selCount"><option value="1">1 小节</option><option value="2">2 小节</option><option value="3">3 小节</option></select></label>
       <label><input type="checkbox" id="cKbd" checked> 屏幕键盘</label>
-      <label><input type="checkbox" id="cNum" checked> 光标下的拍点数字</label>
       <label id="lFingBox"><input type="checkbox" id="cFing" checked> 穿指处标指法</label>
       <label>音量 <input type="range" id="vol" min="0" max="100" value="80"></label>
       <label>谱面大小 <input type="range" id="zoom" min="50" max="100" step="5" value="100"></label>
@@ -270,7 +268,7 @@ body.nomidi .midi{display:none!important}
     </div>
   </div>
 </header>
-<div id="main"><main id="wrap"><div id="score"><div id="cursor"><div id="cbadge"></div><div id="cnum"></div></div></div></main>
+<div id="main"><main id="wrap"><div id="score"><div id="cursor"><div id="cbadge"></div></div></div></main>
 <div id="kbd"></div></div>
 <div id="loading"><div>正在谱写乐曲…</div><div id="loadTrack"><div id="loadBar"></div></div></div>
 <div id="toast"></div>
@@ -291,7 +289,6 @@ body.nomidi .midi{display:none!important}
   <ul>
     <li><b>速度</b>：按每首推荐速度的百分比调整。<kbd>↑</kbd><kbd>↓</kbd> 每次 ±5%。</li>
     <li><b>声音</b>：“全部播放”=先听一遍再弹；“只播我不弹的手”=分手练习时让电脑弹另一只手；“只播我弹的手”=电脑给你练的这只手做示范；“静音”=完全自己弹，只跟光标。</li>
-    <li><b>光标下的拍点数字</b>：播放时光标底部的蓝色数字每小节从 0 数起，一个八分音符加 1（4/4 拍是 0–7），节奏均匀，可以用它数拍子。不想看可以在设置里关掉。</li>
     <li><b>练习下拉列表</b>：顶栏“练习”可以直接跳到这一级 198 首里的任意一首，从那里开始。</li>
     <li><b>穿指处标指法</b>：需要拇指从下面穿过去、或手指从拇指上面跨过去的地方，谱上用蓝色数字标出前后两个音的手指（1 拇指 … 5 小指；右手在上方、左手在下方）。其余的音按相邻手指顺着弹，不标。指法是 App 自动算的，可以在设置里关掉。</li>
     <li><b>🎙 录音分析</b>：顶栏的按钮，打开“录下来分析”页（Record / StartAnalysis），随便弹什么都能给建议；按“✕ 回到练习”返回。</li>
