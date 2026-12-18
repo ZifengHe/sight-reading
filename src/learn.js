@@ -870,6 +870,8 @@ function chordFit(bar, a, b, prevRoot) {
     for (const n of e.notes) { w[mod(n.midi, 12)] += ov; tot += ov; ns.push({ m: n.midi, first: e.pos < a + 24 }); }
   }
   if (!tot) return null;
+  const p5 = chordFifth(bar, a, b, w, ns);
+  if (p5) return p5;
   const fb = ns.filter((x) => x.first), b0 = Math.min(...(fb.length ? fb : ns).map((x) => x.m));   // 这段第一拍里最低的音
   const mx = Math.max(...w);
   let best = null;
@@ -886,6 +888,25 @@ function chordFit(bar, a, b, prevRoot) {
   const bass = Math.min(...(fc.length ? fc : ac.length ? ac : ns).map((x) => x.m));
   return { root: best.r, q: best.q, iv: best.iv, bass, npc: w.filter(Boolean).length };
 }
+// 左手只弹根音和五音（例如 A–E–A）：根音是确定的，大三还是小三看右手这段里弹的是哪个三音；
+// 右手也没弹三音，就用调里本来有的那个（C 大调 / a 小调里 A、E、D 是小三和弦，F、G、C 是大三和弦）
+function chordFifth(bar, a, b, w, ns) {
+  const pcs = []; w.forEach((x, pc) => { if (x) pcs.push(pc); });
+  if (pcs.length !== 2) return null;
+  const r = mod(pcs[1] - pcs[0], 12) === 7 ? pcs[0] : mod(pcs[0] - pcs[1], 12) === 7 ? pcs[1] : -1;
+  if (r < 0) return null;
+  let maj = 0, min = 0;
+  for (const e of bar.rh) {
+    if (e.rest) continue;
+    const ov = Math.min(b, e.pos + e.dur) - Math.max(a, e.pos);
+    if (ov > 0) for (const n of e.notes) { const d = mod(n.midi - r, 12); if (d === 4) maj += ov; if (d === 3) min += ov; }
+  }
+  const tonic = mod(7 * (bar.key.f || 0), 12), scale = [0, 2, 4, 5, 7, 9, 11].map((x) => (tonic + x) % 12);
+  const minor = maj !== min ? min > maj : !scale.includes(mod(r + 4, 12)) && scale.includes(mod(r + 3, 12));
+  const [q, iv] = CH_Q[minor ? 1 : 0];
+  const fb = ns.filter((x) => x.first), bass = Math.min(...(fb.length ? fb : ns).map((x) => x.m));
+  return { root: r, q, iv, bass, npc: 2, p5: true };
+}
 function pcName(pc, key) { const n = spellMidi(60 + pc, key); return 'CDEFGAB'[mod(n.d, 7)] + (n.a > 0 ? '♯' : n.a < 0 ? '♭' : ''); }
 function chordLabel(c, key) { const bp = mod(c.bass, 12); return pcName(c.root, key) + c.q + (bp !== c.root ? '/' + pcName(bp, key) : ''); }
 // 一小节的和弦段：[{ pos, len, c }]（c 为 null 表示左手这段没有音）。prev = 上一段（可以是上一小节的）：
@@ -895,7 +916,7 @@ function barChordSegs(bar, prev) {
   const pr = prev && prev.c ? prev.c.root : -1;
   let fits = [];
   for (const [a, b] of halves) { const c = chordFit(bar, a, b, fits.length && fits[fits.length - 1] ? fits[fits.length - 1].root : pr); fits.push(c); }
-  if (halves.length > 1 && fits.some((c) => c && c.npc < 3)) { halves = [[0, bar.len]]; fits = [chordFit(bar, 0, bar.len, pr)]; }   // 半小节里音太少：整小节一起看
+  if (halves.length > 1 && fits.some((c) => c && c.npc < 3 && !c.p5)) { halves = [[0, bar.len]]; fits = [chordFit(bar, 0, bar.len, pr)]; }   // 半小节里音太少：整小节一起看
   const segs = [];
   halves.forEach(([a, b], i) => {
     const c = fits[i];

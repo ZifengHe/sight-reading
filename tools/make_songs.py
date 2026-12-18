@@ -2,7 +2,7 @@
 """把内置曲谱（根目录下的 MusicXML）压缩后写进 src/songs.js，由 build.py 打包进页面。不加密。"""
 import base64, pathlib, zlib, json
 root = pathlib.Path(__file__).resolve().parent.parent
-SONGS = [('mid', '铁血丹心—G调过渡版.musicxml'), ('full', '铁血丹心—G调编配.musicxml')]
+SONGS = [('easy', '铁血丹心—简易版.musicxml'), ('mid', '铁血丹心—G调过渡版.musicxml'), ('full', '铁血丹心—G调编配.musicxml')]
 out = {}
 for key, fn in SONGS:
     raw = (root / fn).read_bytes()
