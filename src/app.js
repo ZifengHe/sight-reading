@@ -1098,10 +1098,16 @@ function genFeel(ei, seed) {
 /* ======================= 曲子视奏级 =======================
  * 把学曲子里的《铁血丹心 · 简易版》（戴尚辉编配，57 小节）切成一首首 8 小节的练习，和其他级别一样视奏、评分、过关。
  * 这首曲子 4 小节一句，句子从第 2、6、10…小节开始（前一小节末尾是弱起）：每首从一句的开头弹两句，相邻两首重叠一句。
- * 第一首从第 1 小节（开头的弱起）弹到第 9 小节，最后一首是第 50–57 小节。谱子原样不改，速度用原曲的 ♩=80。 */
+ * 第一首从第 1 小节（开头的弱起）弹到第 9 小节，最后一首是第 50–57 小节。
+ * 分成 5 级（用户要求的顺序）：左手原速、左手 130%、右手原速、右手 130%、双手原速。原速是原曲的 ♩=80。
+ * 单手的级别和其他级别的单手练习一样：另一只手整小节休止，只弹、只判这一只手。音符本身不改。 */
 const SONG_SEGS = [[1, 9]];
 for (let a = 6; a + 7 <= 57; a += 4) SONG_SEGS.push([a, a + 7]);
-LEVELS.push({ name: '视奏：铁血丹心', en: 'Sight-Read a Song', song: 'easy', segs: SONG_SEGS, desc: `学曲子里的《铁血丹心 · 简易版》（戴尚辉编配）切成 ${SONG_SEGS.length} 首：每首 8 小节（两句），相邻两首重叠 4 小节；第一首从第 1 小节的弱起弹到第 9 小节。和其他级别一样视奏、评分、过关` });
+[['lh', 1, '左手原速'], ['lh', 1.3, '左手130%'], ['rh', 1, '右手原速'], ['rh', 1.3, '右手130%'], ['both', 1, '双手原速']].forEach(([hand, tempo, nm]) => {
+  const who = { lh: '只弹左手（右手休止）', rh: '只弹右手（左手休止）', both: '双手' }[hand];
+  LEVELS.push({ name: `铁血丹心·${nm}`, en: 'Sight-Read a Song', song: 'easy', segs: SONG_SEGS, hand, tempo,
+    desc: `学曲子里的《铁血丹心 · 简易版》（戴尚辉编配）切成 ${SONG_SEGS.length} 首：每首 8 小节（两句），相邻两首重叠 4 小节，第一首从第 1 小节的弱起弹到第 9 小节 · 这一级${who}，速度${tempo === 1 ? '是原速 ♩=80' : `是原速的 ${Math.round(tempo * 100)}%（♩=${Math.round(80 * tempo)}）`}` });
+});
 const SONG_TXT = {};
 function genSong(L, ei) {
   if (!SONG_TXT[L.song]) SONG_TXT[L.song] = decodeText(inflateJS(b64urlToBytes(SONGS[L.song])));
@@ -1109,7 +1115,9 @@ function genSong(L, ei) {
   learnPrepChords(pc);
   const [a, b] = L.segs[ei];
   const bars = pc.bars.slice(a - 1, b);
-  return { ei, key: bars[0].key, ts: bars[0].ts, tex: 'both', bars, bpm: pc.bpm, title: `第 ${a}–${b} 小节`, p: ei / Math.max(1, L.segs.length - 1) };
+  const off = { rh: 'lh', lh: 'rh' }[L.hand];
+  if (off) bars.forEach((bar) => { bar[off] = [{ pos: 0, dur: bar.len, rest: true, full: true, notes: [] }]; });
+  return { ei, key: bars[0].key, ts: bars[0].ts, tex: L.hand, bars, bpm: Math.round(pc.bpm * L.tempo), title: `第 ${a}–${b} 小节`, p: ei / Math.max(1, L.segs.length - 1) };
 }
 
 /* ======================= 校验（测试用） ======================= */
