@@ -277,6 +277,7 @@ const LEVELS = [
     lhPat: { arp16: 1.8, alberti16: 1.2, bassLine: 2, stride: 1.5, brokenOct: 1.5, triplet: 1.5, octaves: 1.2, arp8: 1 }, bars: 8, dyn: true, stacc: 0.2, accent: true, chrom: 0.3, split: 0.55, sec: 0.55, borrow: 0.35, swap: 0.35, tex: { thirds: 0.2, chordal: 0.3, octaves: 0.22 }, chordNotes: 3 },
 ];
 const EX_PER_LEVEL = 198;
+function exCount(li) { const L = LEVELS[li]; return L && L.segs ? L.segs.length : EX_PER_LEVEL; }   // 曲子视奏级的首数由曲子长度定
 const PASS_PCT = 100;   // “自动接下一首”：这一首的正确率要达到它（每个音都弹对）、并且没有错键才进下一首，否则重弹这一首
 const ONSET_RATE = [0.9, 1.2, 1.5, 1.9, 2.3, 2.7, 3.1, 3.5, 4.0, 4.5, 5.1];   // 各级目标：每秒起音数
 const BUSY = { arp16: 2, alberti16: 2, brokenOct: 1, alberti: 1, broken: 1, arp8: 1, triplet: 1, bassLine: 1 };
@@ -1094,6 +1095,23 @@ function genFeel(ei, seed) {
   return pc;
 }
 
+/* ======================= 曲子视奏级 =======================
+ * 把学曲子里的《铁血丹心 · 简易版》（戴尚辉编配，57 小节）切成一首首 8 小节的练习，和其他级别一样视奏、评分、过关。
+ * 这首曲子 4 小节一句，句子从第 2、6、10…小节开始（前一小节末尾是弱起）：每首从一句的开头弹两句，相邻两首重叠一句。
+ * 第一首从第 1 小节（开头的弱起）弹到第 9 小节，最后一首是第 50–57 小节。谱子原样不改，速度用原曲的 ♩=80。 */
+const SONG_SEGS = [[1, 9]];
+for (let a = 6; a + 7 <= 57; a += 4) SONG_SEGS.push([a, a + 7]);
+LEVELS.push({ name: '视奏：铁血丹心', en: 'Sight-Read a Song', song: 'easy', segs: SONG_SEGS, desc: `学曲子里的《铁血丹心 · 简易版》（戴尚辉编配）切成 ${SONG_SEGS.length} 首：每首 8 小节（两句），相邻两首重叠 4 小节；第一首从第 1 小节的弱起弹到第 9 小节。和其他级别一样视奏、评分、过关` });
+const SONG_TXT = {};
+function genSong(L, ei) {
+  if (!SONG_TXT[L.song]) SONG_TXT[L.song] = decodeText(inflateJS(b64urlToBytes(SONGS[L.song])));
+  const pc = parseMusicXML(SONG_TXT[L.song]);   // 每首各解析一份：重叠的小节不共用同一组音符对象
+  learnPrepChords(pc);
+  const [a, b] = L.segs[ei];
+  const bars = pc.bars.slice(a - 1, b);
+  return { ei, key: bars[0].key, ts: bars[0].ts, tex: 'both', bars, bpm: pc.bpm, title: `第 ${a}–${b} 小节`, p: ei / Math.max(1, L.segs.length - 1) };
+}
+
 /* ======================= 校验（测试用） ======================= */
 function validatePiece(pc) {
   const errs = [];
@@ -1128,8 +1146,8 @@ function generateAll(seed) {
   S.seed = seed; S.exs = []; S.levelStart = [];
   LEVELS.forEach((L, li) => {
     S.levelStart.push(S.exs.length);
-    for (let ei = 0; ei < EX_PER_LEVEL; ei++) {
-      const pc = L.rhythm ? genRhythm(ei, seed) : L.chords ? genChords(ei, seed) : L.feel ? genFeel(ei, seed) : genExercise(li - 3, ei, seed);
+    for (let ei = 0; ei < exCount(li); ei++) {
+      const pc = L.song ? genSong(L, ei) : L.rhythm ? genRhythm(ei, seed) : L.chords ? genChords(ei, seed) : L.feel ? genFeel(ei, seed) : genExercise(li - 3, ei, seed);
       pc.li = li;
       pc.gi = S.exs.length;
       S.exs.push(pc);
@@ -1335,7 +1353,7 @@ function renderAll(progressCb) {
       const tags = [ex.key.cn, ex.ts.name, tm, ex.texName, ex.swapped ? '左手旋律' : ''].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join('');
       const lvName = L.name;
       const banner = ei === 0 ? `<div class="lvl-banner"><b>${lvName}</b><span class="en">${L.en}</span><span>${L.desc}</span></div>` : '';
-      div.innerHTML = `<div class="ex-head">${banner}<div class="ex-line"><span class="ex-no"><span class="lv">${lvName}</span> 练习 ${ei + 1}<small>/${EX_PER_LEVEL}</small></span>${ex.title ? `<span class="ex-title">${ex.title}</span>` : ''}${tags}<span class="ex-score" id="sc${ex.gi}"></span></div>${ex.feel ? `<div class="ex-feel" title="点一下看全文"><b>感受</b>${ex.feel}</div>` : ''}</div><div class="ex-body"></div>`;
+      div.innerHTML = `<div class="ex-head">${banner}<div class="ex-line"><span class="ex-no"><span class="lv">${lvName}</span> 练习 ${ei + 1}<small>/${exCount(li)}</small></span>${ex.title ? `<span class="ex-title">${ex.title}</span>` : ''}${tags}<span class="ex-score" id="sc${ex.gi}"></span></div>${ex.feel ? `<div class="ex-feel" title="点一下看全文"><b>感受</b>${ex.feel}</div>` : ''}</div><div class="ex-body"></div>`;
       if (ex.feel) div.querySelector('.ex-feel').onclick = () => { toast(ex.feel, true); toast._t = setTimeout(toastUnstick, 12000); };
     }
     score.appendChild(div);
@@ -2065,7 +2083,7 @@ function prepFollow() {
   if (!o && !LM.active && !S.settings.loop && S.settings.cont && exPct(P.curEx) !== null && !exPass(P.curEx)) {   // 最后一首没过关：也重弹
     showScore(P.curEx, true); FOL.idx = lowerBound(S.ons, S.exs[P.curEx].startT0); resetScore(P.curEx); return prepFollow();
   }
-  if (!o) { stopPlay(false); return; }
+  if (!o) { showScore(P.curEx); stopPlay(false); return; }   // 整份谱的最后一首弹完：也显示成绩
   ensureRendered(o.ex);
   if (LM.active && (o.t0 >= LM.endT0 - 1e-6 || !o)) { learnFollowPassEnd(); return; }
   if (LM.active && o.ex !== P.curEx) P.curEx = o.ex;
@@ -2207,9 +2225,10 @@ function updateStatus(bar) {
   const ex = S.exs[bar.ex];
   if (ex.learn) { $('status').innerHTML = `<b>${escHtml(ex.title)}</b> <span class="long">第 </span>${bar.num}/${ex.nBarsTotal}<span class="long"> 小节</span>`; updateSpeedLabel(); return; }
   const L = LEVELS[ex.li];
-  $('status').innerHTML = `<b>${L.name}</b> <span class="long">练习 </span>${ex.ei + 1}/${EX_PER_LEVEL} · <span class="long">第 </span>${bar.bi + 1}/${ex.bars.length}<span class="long"> 小节</span>`;
+  $('status').innerHTML = `<b>${L.name}</b> <span class="long">练习 </span>${ex.ei + 1}/${exCount(ex.li)} · <span class="long">第 </span>${bar.bi + 1}/${ex.bars.length}<span class="long"> 小节</span>`;
   levelPosSave(ex);
   if ($('selLevel').value !== String(ex.li)) $('selLevel').value = String(ex.li);
+  fillSelEx(ex.li);
   if ($('selEx').value !== String(ex.ei)) $('selEx').value = String(ex.ei);
   updateSpeedLabel();
 }
@@ -2227,7 +2246,7 @@ function seek(exI, barI, scroll = true) {
 // 弹过关自动进下一首时，记下的就是“下一首”，也就是上次完成的那首的后面一首。
 const LPOS = { data: null, last: null };
 function levelPosAll() { if (!LPOS.data) { try { LPOS.data = JSON.parse(localStorage.getItem('sr.levelPos') || '{}') || {}; } catch (e) { LPOS.data = {}; } } return LPOS.data; }
-function levelPosGet(li) { const v = levelPosAll()[LEVELS[li].name]; return Number.isFinite(v) ? clamp(v | 0, 0, EX_PER_LEVEL - 1) : 0; }
+function levelPosGet(li) { const v = levelPosAll()[LEVELS[li].name]; return Number.isFinite(v) ? clamp(v | 0, 0, exCount(li) - 1) : 0; }
 function levelPosSave(ex) {
   const d = levelPosAll(), name = LEVELS[ex.li].name, prev = LPOS.last;
   LPOS.last = ex.li;
@@ -2288,12 +2307,19 @@ async function regenerate(seed, keepLevel) {
   placeIdleCursor();
   flipTo(S.cur.ex);
 }
+// “练习”下拉列表：曲子视奏级的首数和其他级别不同，换级别时按这一级的首数重填
+function fillSelEx(li) {
+  const selEx = $('selEx'), n = exCount(li);
+  if (selEx.options.length === n) return;
+  selEx.innerHTML = '';
+  for (let i = 0; i < n; i++) { const o = document.createElement('option'); o.value = i; o.textContent = `${i + 1}/${n}`; selEx.appendChild(o); }
+}
 function initUI() {
   const sel = $('selLevel');
   LEVELS.forEach((L, i) => { const o = document.createElement('option'); o.value = i; o.textContent = L.name; sel.appendChild(o); });
-  sel.onchange = () => seek(S.levelStart[+sel.value] + levelPosGet(+sel.value), 0);
+  sel.onchange = () => { fillSelEx(+sel.value); seek(S.levelStart[+sel.value] + levelPosGet(+sel.value), 0); };
   const selEx = $('selEx');
-  for (let i = 0; i < EX_PER_LEVEL; i++) { const o = document.createElement('option'); o.value = i; o.textContent = `${i + 1}/${EX_PER_LEVEL}`; selEx.appendChild(o); }
+  fillSelEx(0);
   selEx.onchange = () => { seek(S.levelStart[+sel.value] + +selEx.value, 0); selEx.blur(); };
   // 录音分析页：整页嵌在主页里（iframe），和单独打开 record.html 是同一份
   $('bRec').onclick = () => {
