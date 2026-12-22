@@ -1099,16 +1099,20 @@ function genFeel(ei, seed) {
  * 把学曲子里的《铁血丹心 · 简易版》（戴尚辉编配，57 小节）切成一段段 8 小节，做成练习，和其他级别一样视奏、评分、过关。
  * 这首曲子 4 小节一句，句子从第 2、6、10…小节开始（前一小节末尾是弱起）：每段从一句的开头弹两句，相邻两段重叠一句。
  * 第一段从第 1 小节（开头的弱起）弹到第 9 小节，最后一段是第 50–57 小节。
- * 每一段按用户要求的顺序练 5 遍，各算一首：左手原速、左手 130%、右手原速、右手 130%、双手原速（原速是原曲的 ♩=80）。
- * 13 段 × 5 = 65 首：第 1–5 首是第一段，第 6–10 首是第二段……
- * 单手的那几首和其他级别的单手练习一样：另一只手整小节休止，只弹、只判这一只手。音符本身不改。 */
+ * 每一段按用户要求的顺序练 8 遍，各算一首（原速是原曲的 ♩=80）：左手原速、左手 130%、右手原速、右手 130%，
+ * 然后双手原速 4 首：右手都是完整的旋律，左手一步步加到原谱（songLH）——
+ *   ① 每个和弦只弹一个低音（根音），按到这个和弦结束；② 只弹落在第 1、3 拍上的音；③ 只弹落在每一拍上的音；④ 原谱。
+ *   ①–③ 只用谱上原有的音，只是少弹几个、把留下的音按长；原谱里的休止照旧。
+ * 13 段 × 8 = 104 首：第 1–8 首是第一段，第 9–16 首是第二段……
+ * 单手的那几首和其他级别的单手练习一样：另一只手整小节休止，只弹、只判这一只手。 */
 const SONG_SEGS = [[1, 9]];
 for (let a = 6; a + 7 <= 57; a += 4) SONG_SEGS.push([a, a + 7]);
-const SONG_STAGES = [['lh', 1, '左手原速'], ['lh', 1.3, '左手 130%'], ['rh', 1, '右手原速'], ['rh', 1.3, '右手 130%'], ['both', 1, '双手原速']];
+const SONG_STAGES = [['lh', 1, '左手原速'], ['lh', 1.3, '左手 130%'], ['rh', 1, '右手原速'], ['rh', 1.3, '右手 130%'],
+  ['both', 1, '双手 · 左手只弹根音', 'one'], ['both', 1, '双手 · 左手只弹第 1、3 拍', 48], ['both', 1, '双手 · 左手只弹每拍', 24], ['both', 1, '双手原谱']];
 const SONG_ITEMS = [];
-SONG_SEGS.forEach((sg) => SONG_STAGES.forEach(([hand, tempo, nm]) => SONG_ITEMS.push({ a: sg[0], b: sg[1], hand, tempo, nm })));
+SONG_SEGS.forEach((sg) => SONG_STAGES.forEach(([hand, tempo, nm, lv]) => SONG_ITEMS.push({ a: sg[0], b: sg[1], hand, tempo, nm, lv })));
 LEVELS.push({ name: '视奏：铁血丹心', en: 'Sight-Read a Song', song: 'easy', segs: SONG_ITEMS,
-  desc: `学曲子里的《铁血丹心 · 简易版》（戴尚辉编配）切成 ${SONG_SEGS.length} 段：每段 8 小节（两句），相邻两段重叠 4 小节，第一段从第 1 小节的弱起弹到第 9 小节 · 每段依次练 5 首：左手原速、左手 130%、右手原速、右手 130%、双手原速（原速 ♩=80），共 ${SONG_ITEMS.length} 首` });
+  desc: `学曲子里的《铁血丹心 · 简易版》（戴尚辉编配）切成 ${SONG_SEGS.length} 段：每段 8 小节（两句），相邻两段重叠 4 小节，第一段从第 1 小节的弱起弹到第 9 小节 · 每段依次练 8 首：左手原速、左手 130%、右手原速、右手 130%，再双手原速 4 首——右手不变，左手从每个和弦只弹根音、只弹第 1、3 拍、只弹每拍，到原谱（原速 ♩=80），共 ${SONG_ITEMS.length} 首` });
 const SONG_TXT = {};
 function genSong(L, ei) {
   if (!SONG_TXT[L.song]) SONG_TXT[L.song] = decodeText(inflateJS(b64urlToBytes(SONGS[L.song])));
@@ -1118,7 +1122,38 @@ function genSong(L, ei) {
   const bars = pc.bars.slice(it.a - 1, it.b);
   const off = { rh: 'lh', lh: 'rh' }[it.hand];
   if (off) bars.forEach((bar) => { bar[off] = [{ pos: 0, dur: bar.len, rest: true, full: true, notes: [] }]; });
+  if (it.lv) bars.forEach((bar) => { bar.lh = songLH(bar, it.lv); });
   return { ei, key: bars[0].key, ts: bars[0].ts, tex: it.hand, bars, bpm: Math.round(pc.bpm * it.tempo), title: `第 ${it.a}–${it.b} 小节 · ${it.nm}`, p: ei / Math.max(1, L.segs.length - 1) };
+}
+
+// 简化的左手：lv = 'one' 每个和弦（按谱上的和弦名分段）只弹第一个音里最低的那个；48 / 24 只弹落在第 1、3 拍 / 每一拍上的音。
+// 留下的音按到下一个留下的音、原谱里的休止或小节末尾（和弦段末尾）；写不出来的时值用连音线接起来。和弦名挂回到同一位置。
+function songLH(bar, lv) {
+  const L = bar.len, key = bar.key;
+  const ons = bar.lh.filter((e) => !e.rest && e.notes.some((n) => !n.tieStop));
+  if (!ons.length) return bar.lh;
+  const midisOf = (e) => e.notes.filter((n) => !n.tieStop).map((n) => n.midi);
+  const labels = ons.filter((e) => e.chordName).map((e) => ({ pos: e.pos, name: e.chordName }));
+  let keep;
+  if (lv === 'one') {
+    const starts = [...new Set([0, ...labels.map((x) => x.pos)])].sort((a, b) => a - b);
+    keep = starts.map((st, i) => { const end = starts[i + 1] ?? L; const e = ons.find((o) => o.pos >= st && o.pos < end); return e && { pos: e.pos, midis: [Math.min(...midisOf(e))], end }; }).filter(Boolean);
+  } else keep = ons.filter((e) => e.pos % lv === 0).map((e) => ({ pos: e.pos, midis: midisOf(e), end: L }));
+  const rests = bar.lh.filter((e) => e.rest).map((e) => e.pos);
+  const out = []; let x = 0;
+  keep.forEach((k, i) => {
+    const end = Math.min(k.end, keep[i + 1] ? keep[i + 1].pos : L, ...rests.filter((r) => r > k.pos));
+    if (k.pos > x) out.push(...skelEvents(null, x, k.pos - x, key));
+    out.push(...skelEvents(k.midis, k.pos, end - k.pos, key)); x = end;
+  });
+  if (x < L) out.push(...skelEvents(null, x, L - x, key));
+  labels.forEach((lb, i) => {
+    const nx = labels[i + 1] ? labels[i + 1].pos : L;
+    const e = out.find((o) => !o.rest && o.pos >= lb.pos && o.pos < nx && !o.notes.every((n) => n.tieStop));
+    if (e) e.chordName = lb.name;
+  });
+  const tmp = [{ key, rh: [], lh: out }]; finishTies(tmp); computeAccidentals(tmp);
+  return out;
 }
 
 /* ======================= 校验（测试用） ======================= */
