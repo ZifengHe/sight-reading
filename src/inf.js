@@ -1,6 +1,7 @@
 /* ======================= 无限视奏 =======================
- * 和分级练习、学曲子分开的一种练法：谱子排成一长条从右往左自己滚动，永远弹不完。
- * 1. 正在弹的小节一开始就变成空白（前面弹过的也是空白），逼着眼睛看后面一小节。
+ * 和分级练习、学曲子分开的一种练法：谱子每行 4 小节，一行弹完整页往上滚一行（和读谱一样从上往下读），永远弹不完。
+ * 1. 正在弹的小节一开始，它的音符就消失（前面弹过的也是），只留下五线谱和光标，逼着眼睛看后面一小节；
+ *    光标照样按速度走过空白的小节，光标碰到小节线就是这一小节的第一拍，可以看出自己弹早了还是晚了。
  * 2. 每个小节弹完马上判：全部音准时弹对、没有错键、长音没抬早，才算这一小节弹对。
  *    新小节没弹对，同一个小节过一会儿会再出现（复习）；复习弹对了，下一次隔得更久，弹错又从最短的间隔开始：
  *    间隔 3、8、20、45 个小节（越来越长，按记忆曲线排）。复习的小节不参与调难度。
@@ -9,16 +10,18 @@
  *    步长每次开练从 4 个水平开始，难度每换一次方向（升变降、降变升）减半，最小 1 个水平：先快快找到位置，再细调；
  *    连着 8 个新小节都弹对、或连着 3 个都弹错（水平明显不合适了），步长加倍，最大 4。
  *    谱子每 4 小节谱写一段，用的是写这一段时的水平。
- * 4. 一整个小节一个键都没按：当作手停了（在做别的事），这一小节不判、不降水平，暂停；
- *    如果前一小节是弹到一半停下的（后面的音都没弹、也没有错键），那一小节也不算，回到它重来。弹任意键（或 ▶）继续，先打一小节预备拍。
+ * 4. 谱子不停：一个小节一个键都没按（看不过来、跟丢了），谱子照样往下走；接着又弹了，那一小节就算没弹对。
+ *    只有连着两个小节以上、并且 6 秒以上一个键都没按，才当作手停了（在做别的事）：这几小节不算、不降水平，暂停在停下的地方；
+ *    如果停之前那一小节是弹到一半停下的（后面的音都没弹、也没有错键），那一小节也不算，回到它重来。弹任意键（或 ▶）继续，先打一小节预备拍。
  * 记在这台设备上：水平（下次从这里接着练）、总共弹对的触键次数。 */
 const INF_N = 998;
 const INF_STEP0 = 4, INF_STEP_MIN = 1, INF_DOWN_K = 0.7 / 0.3;
 const INF_GAPS = [3, 8, 20, 45];
 const INF_W = 0.25;   // 早晚 0.25 秒内算准时（和分级练习一样）
-const INF_GEO = { ty: 40, by: 185, H: 335 };
-const INF_PLAYX = 178;   // 演奏线离左边多远（未缩放）：线的左边固定画着正在读的小节的谱号、调号、拍号
-const INF = { active: false, run: false, lv: 1, total: 0, sess: 0, bars: [], buf: [], reviews: [], appended: 0, chunkId: 0, recent: [], dots: [], step: INF_STEP0, lastDir: 0, runLen: 0, down: new Map(), zoom: 1, cur: 0, timer: null, raf: 0, x: 0 };
+const INF_PER = 4;    // 每行 4 小节
+const INF_IDLE_S = 6; // 连着两小节以上、6 秒以上没按键：手停了
+const INF_PAD = 10;   // 当前行离视窗上边多远（像素）
+const INF = { active: false, run: false, lv: 1, total: 0, sess: 0, bars: [], rows: [], buf: [], reviews: [], pend: [], appended: 0, chunkId: 0, recent: [], dots: [], step: INF_STEP0, lastDir: 0, runLen: 0, down: new Map(), zoom: 1, cur: 0, timer: null, raf: 0, lastKey: 0, rowShown: null };
 
 function infLoad() { const d = lsGet('sr.inf', {}); INF.lv = clamp(+d.lv || 1, 1, INF_N); INF.total = Math.max(0, d.total | 0); }
 function infSave() { lsSet('sr.inf', { lv: INF.lv, total: INF.total }); }
@@ -36,86 +39,104 @@ function infChunk() {
   const pc = infGen(src), id = ++INF.chunkId;
   pc.bars.forEach((bar, bi) => INF.buf.push({ bar, ex: { key: pc.key, ts: pc.ts, bpm: pc.bpm, tex: pc.tex }, src, bi, runKey: 'c' + id }));
 }
-function infAppend() {
+// 接上一个小节：到期的复习先出（复习的小节不连着出两个），否则拿新谱写的
+function infNextBar() {
   const last = INF.bars[INF.bars.length - 1];
   let it;
   const due = INF.reviews.filter((r) => r.due <= INF.appended).sort((a, b) => a.due - b.due)[0];
-  if (due && !(last && last.review != null)) {   // 复习的小节不连着出两个
+  if (due && !(last && last.review != null)) {
     INF.reviews.splice(INF.reviews.indexOf(due), 1);
     const pc = infGen(due.src);
     it = { bar: pc.bars[due.bi], ex: { key: pc.key, ts: pc.ts, bpm: pc.bpm, tex: pc.tex }, src: due.src, bi: due.bi, review: due.stage, runKey: 'r' + (++INF.chunkId) };
   } else { if (!INF.buf.length) infChunk(); it = INF.buf.shift(); }
   INF.appended++;
-  it.keyChg = !!last && last.ex.key.name !== it.ex.key.name;
-  it.tsChg = !!last && last.ex.ts.name !== it.ex.ts.name;
+  it.prevEx = last ? last.ex : null;
+  it.prevClef = last ? last.bar.clef : null;
+  it.tsShow = !last || last.ex.ts.name !== it.ex.ts.name;
   it.bpmChg = !last || last.ex.bpm !== it.ex.bpm;
-  it.x = last ? last.x + last.w : 0;
-  infRender(it);
   if (last && last.t1 != null) infTime(it, last.t1);
   INF.bars.push(it);
+  return it;
 }
-// 一个小节画成一个 SVG。谱号、调号、拍号固定画在演奏线左边（infSig）；谱条里只在调号、拍号改变的地方画，速度变了写 ♩=
-function infRender(it) {
-  const { bar, ex } = it, z = INF.zoom;
-  if (it.el) it.el.remove();
-  buildBarVF(ex, bar);
-  const minW = bar.vf.minW;
-  const notesW = Math.round(Math.max(120, minW * clamp(1.5 - minW / 900, 1.06, 1.45) + 26) * 1.2);
-  const div = document.createElement('div'); div.className = 'infbar'; div.style.left = it.x * z + 'px';
-  if (it.blank) div.classList.add('gone');
-  $('infStrip').appendChild(div);
-  const top = new VF.Stave(0, INF_GEO.ty, 1000), bot = new VF.Stave(0, INF_GEO.by, 1000);
-  top.setBegBarType(VF.Barline.type.NONE); bot.setBegBarType(VF.Barline.type.NONE);
-  const prev = INF.bars[INF.bars.indexOf(it) - 1] || INF.bars[INF.bars.length - 1];
-  if (it.keyChg && prev) { top.addKeySignature(ex.key.name, prev.ex.key.name); bot.addKeySignature(ex.key.name, prev.ex.key.name); }
-  if (it.tsChg) { top.addTimeSignature(ex.ts.name); bot.addTimeSignature(ex.ts.name); }
-  if (it.bpmChg) { const bpm = Math.round(ex.bpm * factor()); top.setTempo(ex.ts.comp ? { duration: 'q', dots: 1, bpm: Math.round(bpm / 1.5) } : { duration: 'q', bpm }, -6); }
-  const sx = Math.max(top.getNoteStartX(), bot.getNoteStartX());
-  const w = it.w || Math.round(sx + notesW);
-  top.setWidth(w); bot.setWidth(w);
-  const r = new VF.Renderer(div, VF.Renderer.Backends.SVG);
-  r.resize(Math.ceil((w + 2) * z), Math.ceil(INF_GEO.H * z));
-  const ctx = r.getContext(); ctx.scale(z, z);
-  top.setContext(ctx); bot.setContext(ctx);
-  top.setNoteStartX(sx); bot.setNoteStartX(sx);
-  top.draw(); bot.draw();
-  new VF.StaveConnector(top, bot).setType('singleRight').setContext(ctx).draw();
-  if (it.review != null) { ctx.save(); ctx.setFont('Arial', 13, 'bold'); ctx.setFillStyle('#c26a00'); ctx.fillText('复习', sx, INF_GEO.by + 112); ctx.restore(); }
-  const { T, B, fmt } = bar.vf;
-  T.notes.forEach((n) => n.setStave(top)); B.notes.forEach((n) => n.setStave(bot));
-  fmt.format([...T.voices, ...B.voices], Math.max(30, top.getNoteEndX() - sx - 14));
-  for (const [h, V, st] of [['rh', T, top], ['lh', B, bot]]) {
-    V.voices.forEach((v) => v.draw(ctx, st));
-    V.beams.forEach((b) => b.setContext(ctx).draw());
-    V.tuplets.forEach((t) => t.setContext(ctx).draw());
-    drawFingerings(ctx, bar[h], h, st, V.tuplets);
+function infAppendRow() {
+  const prev = INF.rows[INF.rows.length - 1];
+  const row = { bars: [], y: prev ? prev.y + prev.h + 4 : 0 };
+  for (let i = 0; i < INF_PER; i++) { const it = infNextBar(); it.row = row; row.bars.push(it); }
+  INF.rows.push(row);
+  infRenderRow(row);
+}
+const infClef = (bar, h) => (bar && bar.clef && bar.clef[h]) || (h === 'rh' ? 'treble' : 'bass');
+// 一个小节前面的谱号、调号、拍号：行首画谱号和调号，行中间只在改变的地方画
+function infStaves(it, first, x, y1, y2, w) {
+  const top = new VF.Stave(x, y1, w), bot = new VF.Stave(x, y2, w);
+  const key = it.ex.key.name, pk = it.prevEx && it.prevEx.key.name;
+  if (first) {
+    top.addClef(infClef(it.bar, 'rh')).addKeySignature(key); bot.addClef(infClef(it.bar, 'lh')).addKeySignature(key);
+  } else {
+    top.setBegBarType(VF.Barline.type.NONE); bot.setBegBarType(VF.Barline.type.NONE);
+    if (infClef(it.bar, 'rh') !== infClef({ clef: it.prevClef }, 'rh')) top.addClef(infClef(it.bar, 'rh'), 'small');
+    if (infClef(it.bar, 'lh') !== infClef({ clef: it.prevClef }, 'lh')) bot.addClef(infClef(it.bar, 'lh'), 'small');
+    if (pk && pk !== key) { top.addKeySignature(key, pk); bot.addKeySignature(key, pk); }
   }
-  bar.vf = null;
-  it.w = w; it.xs = it.x + sx; it.el = div;
+  if (it.tsShow) { top.addTimeSignature(it.ex.ts.name); bot.addTimeSignature(it.ex.ts.name); }
+  return [top, bot];
 }
-// 演奏线左边：正在读的那一小节（第一个还没变空白的小节）的谱号、调号、拍号
+// 一行画成一个 SVG，铺满视窗的宽度；每个小节的音符画在自己的组里（变空白时只藏这个组，五线谱和小节线留着）
+function infRenderRow(row) {
+  if (row.el) row.el.remove();
+  const its = row.bars, Z = INF.zoom, VW = infViewW();
+  its.forEach((it) => buildBarVF(it.ex, it.bar));
+  const minMW = its[0].src.li <= 1 ? 130 : 100;
+  const base = its.map((it) => Math.max(minMW, it.bar.vf.minW * clamp(1.5 - it.bar.vf.minW / 900, 1.06, 1.45) + 26));
+  const mods = its.map((it, k) => { const [a, b] = infStaves(it, k === 0, 0, 0, 0, 600); return Math.max(a.getNoteStartX(), b.getNoteStartX()) + (k === 0 ? 4 : 0); });
+  const sum = (a) => a.reduce((s, v) => s + v, 0);
+  const need = 12 + sum(mods) + sum(base) + 8;
+  const LW = Math.max(VW, need), zr = Z * VW / LW;   // 太挤的一行整行缩小一点
+  const scale = (LW - 20 - sum(mods)) / sum(base);
+  const geo = lineGeom({ bars: its.map((it) => it.bar) }, its.map((_, i) => i));
+  if (its.some((it) => it.bpmChg)) { const d = 24; geo.trebleY += d; geo.bassY += d; geo.H += d; }   // 速度记号 ♩= 写在上方，留出位置
+  const rv = its.some((it) => it.review != null);
+  const H = geo.H + (rv ? 18 : 0);
+  const div = document.createElement('div'); div.className = 'infrow'; div.style.top = row.y + 'px';
+  $('infStrip').appendChild(div);
+  const r = new VF.Renderer(div, VF.Renderer.Backends.SVG);
+  r.resize(Math.ceil(LW * zr), Math.ceil(H * zr));
+  const ctx = r.getContext(); ctx.scale(zr, zr);
+  let x = 12;
+  its.forEach((it, k) => {
+    const w = base[k] * scale + mods[k];
+    const [top, bot] = infStaves(it, k === 0, x, geo.trebleY, geo.bassY, w);
+    if (it.bpmChg) { const bpm = Math.round(it.ex.bpm * factor()); top.setTempo(it.ex.ts.comp ? { duration: 'q', dots: 1, bpm: Math.round(bpm / 1.5) } : { duration: 'q', bpm }, -6); }
+    top.setContext(ctx); bot.setContext(ctx);
+    const sx = Math.max(top.getNoteStartX(), bot.getNoteStartX());
+    top.setNoteStartX(sx); bot.setNoteStartX(sx);
+    top.draw(); bot.draw();
+    if (k === 0) {
+      new VF.StaveConnector(top, bot).setType('brace').setContext(ctx).draw();
+      new VF.StaveConnector(top, bot).setType('singleLeft').setContext(ctx).draw();
+    }
+    new VF.StaveConnector(top, bot).setType('singleRight').setContext(ctx).draw();
+    const g = ctx.openGroup('infn');
+    const { T, B, fmt } = it.bar.vf;
+    T.notes.forEach((n) => n.setStave(top)); B.notes.forEach((n) => n.setStave(bot));
+    fmt.format([...T.voices, ...B.voices], Math.max(30, top.getNoteEndX() - sx - 14));
+    for (const [h, V, st] of [['rh', T, top], ['lh', B, bot]]) {
+      V.voices.forEach((v) => v.draw(ctx, st));
+      V.beams.forEach((b) => b.setContext(ctx).draw());
+      V.tuplets.forEach((t) => t.setContext(ctx).draw());
+      drawFingerings(ctx, it.bar[h], h, st, V.tuplets);
+    }
+    if (it.review != null) { ctx.save(); ctx.setFont('Arial', 13, 'bold'); ctx.setFillStyle('#c26a00'); ctx.fillText('复习', sx, geo.H + 10); ctx.restore(); }
+    ctx.closeGroup();
+    it.bar.vf = null;
+    it.g = g; if (it.blank) g.classList.add('gone');
+    it.x0 = x; it.xs = sx; it.x1 = x + w;
+    x += w;
+  });
+  row.el = div; row.zr = zr; row.h = Math.ceil(H * zr); row.geo = geo;
+}
+// 正在读的那一小节：第一个音符还没消失的小节
 function infReadBar() { return INF.bars.find((b) => !b.blank) || INF.bars[INF.bars.length - 1]; }
-function infSig() {
-  const it = infReadBar();
-  if (!it) return;
-  const clefOf = (h) => (it.bar.clef && it.bar.clef[h]) || (h === 'rh' ? 'treble' : 'bass');
-  const bpm = Math.round(it.ex.bpm * factor());
-  const k = [it.ex.key.name, it.ex.ts.name, clefOf('rh'), clefOf('lh'), INF.zoom, bpm].join('|');
-  if (INF.sigK === k) return;
-  INF.sigK = k; updateSpeedLabel();
-  const el = $('infSig'), z = INF.zoom; el.innerHTML = '';
-  const W = INF_PLAYX - 10;
-  const r = new VF.Renderer(el, VF.Renderer.Backends.SVG);
-  r.resize(Math.ceil(W * z), Math.ceil(INF_GEO.H * z));
-  const ctx = r.getContext(); ctx.scale(z, z);
-  const top = new VF.Stave(14, INF_GEO.ty, W - 14), bot = new VF.Stave(14, INF_GEO.by, W - 14);
-  top.addClef(clefOf('rh')).addKeySignature(it.ex.key.name).addTimeSignature(it.ex.ts.name);
-  bot.addClef(clefOf('lh')).addKeySignature(it.ex.key.name).addTimeSignature(it.ex.ts.name);
-  top.setEndBarType(VF.Barline.type.NONE); bot.setEndBarType(VF.Barline.type.NONE);
-  top.setContext(ctx).draw(); bot.setContext(ctx).draw();
-  new VF.StaveConnector(top, bot).setType('brace').setContext(ctx).draw();
-  new VF.StaveConnector(top, bot).setType('singleLeft').setContext(ctx).draw();
-}
 // 排时间：从 t0 起，按这一小节的速度（乘上速度滑块）
 function infTime(it, t0) {
   const f = factor(), spb = 60 / (it.ex.bpm * 24) / f;
@@ -125,15 +146,9 @@ function infTime(it, t0) {
     if (e.rest) continue;
     for (const n of e.notes) if (!n.tieStop) it.exp.push({ t: t0 + e.pos * spb, midi: n.midi, len: (n.tieDur || e.dur) * spb, beat: 24 * spb, stacc: e.art === 'a.', hit: false });
   }
-  it.hit = 0; it.wrong = 0; it.short = 0; it.any = false; it.judged = false; it.clicked = false; it.lastHitT = null;
+  it.hit = 0; it.wrong = 0; it.short = 0; it.any = false; it.judged = false; it.clicked = false; it.lastHitT = null; it.dLv = null; it.rev = null; it.applied = false; it.ok = undefined;
 }
-function infNextXs(k) { const b = INF.bars[k], n = INF.bars[k + 1]; return n ? n.xs : b.x + b.w; }
-function infXAt(t) {
-  const k = INF.cur, b = INF.bars[k];
-  if (!b) return 0;
-  if (!INF.run || b.t0 == null || t <= b.t0) return b.xs;
-  return b.xs + clamp((t - b.t0) / (b.t1 - b.t0), 0, 1) * (infNextXs(k) - b.xs);
-}
+function infSetBlank(it, on) { it.blank = on; if (it.g) it.g.classList.toggle('gone', on); }
 
 /* ---------------- 进入、退出、开始、暂停 ---------------- */
 async function infEnter() {
@@ -155,22 +170,33 @@ function infExit() {
   document.body.classList.remove('inf');
   lsSet('sr.mode', 'sight');
   $('bInf').innerHTML = '∞<span class="long"> 无限视奏</span><span class="short">无限</span>';
-  $('infStrip').innerHTML = ''; INF.bars = [];
+  infClear();
   updatePlayBtn();
 }
-// 清空谱条，从当前水平重新谱写
+function infClear() { INF.rows.forEach((r) => r.el && r.el.remove()); INF.rows = []; INF.bars = []; INF.pend = []; INF.rowShown = null; }
+function infZoom() {
+  const v = $('infView'), w = v.clientWidth || window.innerWidth, h = v.clientHeight || 400;
+  return clamp(Math.min(h / 600, w / 900), 0.5, 1.15);
+}
+// 清空谱子，从当前水平重新谱写
 function infReset() {
   infStop();
-  INF.zoom = clamp(($('infView').clientHeight || 400) / INF_GEO.H, 0.55, 1.15);
-  $('infStrip').innerHTML = ''; INF.bars = []; INF.buf = []; INF.cur = 0; INF.sigK = null;
+  INF.zoom = infZoom();
+  infClear(); INF.buf = []; INF.cur = 0;
   infFill();
-  infScroll();
+  infScroll(true);
 }
 function infViewW() { return ($('infView').clientWidth || window.innerWidth) / INF.zoom; }
+// 当前行下面至少再备好两行，并且铺满视窗
 function infFill() {
-  const need = INF.x + infViewW() + 120;
+  const vh = $('infView').clientHeight || 400;
   let guard = 0;
-  while (guard++ < 40 && (INF.bars.length < INF.cur + 4 || (() => { const l = INF.bars[INF.bars.length - 1]; return l.x + l.w < need; })())) infAppend();
+  while (guard++ < 12) {
+    const cr = INF.bars[INF.cur] ? INF.bars[INF.cur].row : null, ci = cr ? INF.rows.indexOf(cr) : 0;
+    const last = INF.rows[INF.rows.length - 1];
+    if (last && INF.rows.length - 1 - ci >= 2 && last.y + last.h >= (cr ? cr.y : 0) + vh + 40) break;
+    infAppendRow();
+  }
 }
 async function infStart() {
   await AU.init();
@@ -180,7 +206,8 @@ async function infStart() {
   const spb = 60 / (b.ex.bpm * 24) / factor();
   for (let x = 0; x < b.bar.len - 1e-6; x += b.ex.ts.beat) AU.click(now + x * spb, x === 0);   // 预备拍：一小节
   let t = now + b.bar.len * spb;
-  for (let i = k; i < INF.bars.length; i++) { const it = INF.bars[i]; infTime(it, t); t = it.t1; it.blank = false; it.el.classList.remove('gone'); }
+  for (let i = k; i < INF.bars.length; i++) { const it = INF.bars[i]; infTime(it, t); t = it.t1; infSetBlank(it, false); }
+  INF.pend = []; INF.lastKey = INF.bars[k].t0;   // “多久没按键”从第一拍算起
   INF.run = true;
   INF.timer = setInterval(infTick, 25);
   infMsg('');
@@ -190,8 +217,8 @@ function infStop() { if (INF.timer) clearInterval(INF.timer); INF.timer = null; 
 // 暂停在第 k 小节：从它起的小节都还没判，下次从它接着弹
 function infPause(k, why) {
   infStop();
-  INF.cur = clamp(k, 0, INF.bars.length - 1);
-  for (let i = INF.cur; i < INF.bars.length; i++) { const it = INF.bars[i]; it.t0 = it.t1 = null; it.judged = false; it.blank = false; it.el.classList.remove('gone'); }
+  INF.cur = clamp(k, 0, INF.bars.length - 1); INF.pend = [];
+  for (let i = INF.cur; i < INF.bars.length; i++) { const it = INF.bars[i]; it.t0 = it.t1 = null; it.judged = false; infSetBlank(it, false); }
   infMsg(why);
   updatePlayBtn();
 }
@@ -208,35 +235,50 @@ function infTick() {
       it.clicked = true;
       if (S.settings.metro) for (let x = 0; x < it.bar.len - 1e-6; x += it.ex.ts.beat) AU.click(it.t0 + x * it.spb, x === 0);
     }
-    if (!it.blank && it.t0 <= now + 0.02) { it.blank = true; it.el.classList.add('gone'); }   // 弹到这一小节：变空白
+    if (!it.blank && it.t0 <= now + 0.02) infSetBlank(it, true);   // 弹到这一小节：音符消失
   }
   for (const it of INF.bars) {
     if (!INF.run) break;
-    if (it.t1 != null && !it.judged && now > it.t1 + INF_W + 0.05) infJudge(it);
+    if (it.t1 != null && !it.judged && now > it.t1 + INF_W + 0.05) infJudge(it, now);
   }
   if (!INF.run) return;
   infFill();
-  // 去掉滚出屏幕很久的小节
-  while (INF.cur > 4 && INF.bars[0].judged) { const o = INF.bars.shift(); o.el.remove(); INF.cur--; }
+  // 去掉滚出视窗的行（留着当前行的上两行：暂停时可能要退回去）
+  const ci = INF.rows.indexOf(INF.bars[INF.cur].row);
+  for (let n = ci - 2; n > 0; n--) {
+    const r = INF.rows[0];
+    if (!r.bars.every((it) => it.judged && !INF.pend.includes(it))) break;
+    r.el.remove(); INF.rows.shift();
+    INF.bars.splice(0, r.bars.length); INF.cur -= r.bars.length;
+  }
 }
-function infJudge(it) {
-  if (!it.exp.length) { it.judged = true; return; }
-  if (!it.any) {   // 一整小节一个键都没按：手停了
-    const k = INF.bars.indexOf(it), p = INF.bars[k - 1];
-    let back = k;
-    if (p && p.judged && !p.ok && p.review == null && p.dLv != null && !p.wrong && !p.short && p.lastHitT != null && p.exp.every((x) => x.hit || x.t > p.lastHitT)) {
-      INF.lv = clamp(INF.lv - p.dLv, 1, INF_N); p.dLv = null;   // 前一小节是弹到一半停下的：也不算
-      INF.recent.pop(); INF.dots.pop();
-      if (p.rev) { const i = INF.reviews.indexOf(p.rev); if (i >= 0) INF.reviews.splice(i, 1); }
-      back = k - 1; infSave();
-    }
-    infPause(back, '手停了，已暂停（不算错，水平不降）。弹任意键（或 ▶）从这里接着弹，先打一小节预备拍');
-    infHead();
+function infJudge(it, now) {
+  it.judged = true;
+  if (!it.exp.length) return;
+  if (!it.any) {   // 一个键都没按：先记下来，看后面接着弹了没有
+    INF.pend.push(it);
+    if (INF.pend.length >= 2 && now - INF.lastKey >= INF_IDLE_S) infIdle();
     return;
   }
-  it.judged = true;
-  const ok = it.hit === it.exp.length && !it.wrong && !it.short;
-  it.ok = ok;
+  for (const p of INF.pend) infApply(p, false);   // 停了一下又接着弹：没按键的小节算没跟上
+  INF.pend = [];
+  infApply(it, it.hit === it.exp.length && !it.wrong && !it.short);
+}
+// 手停了：没按键的几个小节不算；停之前那一小节如果是弹到一半停下的，也不算
+function infIdle() {
+  let k = INF.bars.indexOf(INF.pend[0]);
+  const p = INF.bars[k - 1];
+  if (p && p.judged && p.applied && !p.ok && !p.wrong && !p.short && p.lastHitT != null && p.exp.every((x) => x.hit || x.t > p.lastHitT)) {
+    if (p.dLv != null) { INF.lv = clamp(INF.lv - p.dLv, 1, INF_N); INF.recent.pop(); }
+    INF.dots.pop();
+    if (p.rev) { const i = INF.reviews.indexOf(p.rev); if (i >= 0) INF.reviews.splice(i, 1); }
+    k--; infSave();
+  }
+  infPause(k, '手停了，已暂停（停下的这几小节不算，水平不降）。弹任意键（或 ▶）从这里接着弹，先打一小节预备拍');
+  infHead();
+}
+function infApply(it, ok) {
+  it.ok = ok; it.applied = true;
   if (it.review == null) {
     const dir = ok ? 1 : -1;
     if (INF.lastDir && dir !== INF.lastDir) { INF.step = Math.max(INF_STEP_MIN, INF.step / 2); INF.runLen = 0; }
@@ -248,19 +290,27 @@ function infJudge(it) {
     if (!ok) { it.rev = { src: it.src, bi: it.bi, stage: 0, due: INF.appended + INF_GAPS[0] }; INF.reviews.push(it.rev); }
   } else {
     const st = ok ? it.review + 1 : 0;
-    if (st < INF_GAPS.length) INF.reviews.push({ src: it.src, bi: it.bi, stage: st, due: INF.appended + INF_GAPS[st] });
+    if (st < INF_GAPS.length) { it.rev = { src: it.src, bi: it.bi, stage: st, due: INF.appended + INF_GAPS[st] }; INF.reviews.push(it.rev); }
   }
   INF.dots.push({ ok, review: it.review != null }); if (INF.dots.length > 24) INF.dots.shift();
-  const ln = $('infLine'); ln.classList.remove('ok', 'bad'); void ln.offsetWidth; ln.classList.add(ok ? 'ok' : 'bad');
+  infFlash(it, ok);
   infSave(); infHead();
+}
+// 判完在这一小节上闪一下：绿 = 弹对，红 = 没弹对
+function infFlash(it, ok) {
+  const row = it.row; if (!row || !row.el) return;
+  const d = document.createElement('div'); d.className = 'infflash ' + (ok ? 'ok' : 'bad');
+  d.style.left = it.x0 * row.zr + 'px'; d.style.width = (it.x1 - it.x0) * row.zr + 'px';
+  row.el.appendChild(d); setTimeout(() => d.remove(), 900);
 }
 
 /* ---------------- 琴键 ---------------- */
 function infNoteOn(m) {
   if (!INF.run) { infStart(); return; }   // 停着的时候弹任意键：开始（这个键不算）
   const t = AU.ctx.currentTime;
-  const cur = INF.bars[INF.cur];
-  if (cur && cur.t0 != null && t < INF.bars.find((b) => !b.judged && b.t0 != null).t0 - INF_W) return;   // 预备拍里按的不算
+  INF.lastKey = Math.max(INF.lastKey, t);
+  const first = INF.bars.find((b) => !b.judged && b.t0 != null);
+  if (!first || t < first.t0 - INF_W) return;   // 预备拍里按的不算
   let best = null, bb = null;
   for (const it of INF.bars) {
     if (it.t0 == null || it.judged || t < it.t0 - INF_W || t > it.t1 + INF_W) continue;
@@ -272,8 +322,8 @@ function infNoteOn(m) {
     if (best.len > best.beat * 1.01 && !best.stacc) INF.down.set(m, { it: bb, until: best.t + HOLD_FRAC * best.len });
     infHeadTotal();
   } else {
-    const wb = INF.bars.find((it) => it.t0 != null && !it.judged && t >= it.t0 - INF_W && t < it.t1 - INF_W) || INF.bars.find((it) => it.t0 != null && !it.judged);
-    if (wb) { wb.wrong++; wb.any = true; }
+    const wb = INF.bars.find((it) => it.t0 != null && !it.judged && t >= it.t0 - INF_W && t < it.t1 - INF_W) || first;
+    wb.wrong++; wb.any = true;
   }
 }
 function infNoteOff(m) {
@@ -284,12 +334,28 @@ function infNoteOff(m) {
 }
 
 /* ---------------- 画面 ---------------- */
-function infScroll() {
-  const t = AU.ctx ? AU.ctx.currentTime : 0;
-  INF.x = infXAt(t);
-  $('infStrip').style.transform = `translateX(${Math.round((INF_PLAYX - INF.x) * INF.zoom)}px)`;
-  $('infLine').style.left = INF_PLAYX * INF.zoom + 'px';
-  infSig();
+// 光标：按时间匀速走过小节（空白的小节也走），碰到小节线就是下一小节的第一拍；行首的小节从调号后面起步
+function infCursorX(b, t) {
+  const st = b.row.bars[0] === b ? b.xs : b.x0;
+  if (!INF.run || b.t0 == null || t <= b.t0) return st;
+  return st + clamp((t - b.t0) / (b.t1 - b.t0), 0, 1) * (b.x1 - st);
+}
+function infScroll(instant) {
+  const b = INF.bars[INF.cur]; if (!b || !b.row) return;
+  const row = b.row, t = AU.ctx ? AU.ctx.currentTime : 0, z = row.zr, g = row.geo;
+  const c = $('infCur');
+  c.style.transform = `translate(${Math.round(infCursorX(b, t) * z - 9)}px, ${Math.round(row.y + (g.trebleY + 18) * z)}px)`;
+  c.style.height = Math.round((g.bassY - g.trebleY + 84) * z) + 'px';
+  c.classList.toggle('idle', !INF.run || b.t0 == null || t < b.t0);
+  // 换到下一行：整页往上滚一行
+  if (INF.rowShown !== row || instant) {
+    const s = $('infStrip');
+    if (instant) s.style.transition = 'none';
+    s.style.transform = `translateY(${INF_PAD - row.y}px)`;
+    if (instant) { void s.offsetWidth; s.style.transition = ''; }
+    INF.rowShown = row;
+  }
+  if (INF.barShown !== b) { INF.barShown = b; updateSpeedLabel(); }
 }
 function infFrame() {
   INF.raf = 0;
@@ -308,14 +374,15 @@ function infHead() {
   $('infDots').innerHTML = INF.dots.map((d) => `<i class="${d.ok ? 'ok' : 'bad'}${d.review ? ' rv' : ''}"></i>`).join('');
   infHeadTotal();
 }
+// 窗口大小或速度变了：每一行按新的宽度、速度重画（行里有哪几小节不变）
 function infRelayout() {
   if (!INF.active) return;
-  INF.zoom = clamp(($('infView').clientHeight || 400) / INF_GEO.H, 0.55, 1.15);
-  for (const it of INF.bars) { it.w = 0; infRender(it); }
-  INF.sigK = null;
-  infFill(); infScroll();
+  INF.zoom = infZoom();
+  let y = 0;
+  for (const row of INF.rows) { row.y = y; infRenderRow(row); y += row.h + 4; }
+  infFill(); infScroll(true);
 }
-// 速度滑块动了：已经排好时间的小节按新速度重排（先暂停，弹任意键接着弹），谱上的 ♩= 也跟着改
+// 速度滑块动了：先暂停（弹任意键按新速度接着弹），谱上的 ♩= 也跟着改
 function infSpeedChanged() {
   if (INF.run) infPause(INF.cur, '速度改了，已暂停。按 ▶（或弹任意键）接着弹，先打一小节预备拍');
   infRelayout();

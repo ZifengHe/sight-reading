@@ -154,16 +154,19 @@ body.inf #bPrev,body.inf #bNext,body.inf #lLevelBox,body.inf #lExBox,body.inf #b
 #infDots i{display:inline-block;width:10px;height:10px;border-radius:50%;background:#2bb35a}
 #infDots i.bad{background:#e0453a}
 #infDots i.rv{border-radius:2px}
-#infView{position:relative;flex:1;overflow:hidden;background:#fffdf8;display:flex;align-items:center}
-#infStrip{position:absolute;left:0;top:50%;height:0;will-change:transform}
-.infbar{position:absolute;top:0;transform:translateY(-50%);transition:opacity .12s}
-.infbar.gone{opacity:0}
-#infSig{position:absolute;left:0;top:50%;transform:translateY(-50%);background:#fffdf8;z-index:2;line-height:0}
-#infLine{position:absolute;top:8%;bottom:8%;width:3px;border-radius:2px;background:rgba(106,63,208,.35)}
-#infLine.ok{animation:infOk .5s}
-#infLine.bad{animation:infBad .5s}
-@keyframes infOk{0%{background:#2bb35a;box-shadow:0 0 12px #2bb35a}100%{background:rgba(106,63,208,.35)}}
-@keyframes infBad{0%{background:#e0453a;box-shadow:0 0 12px #e0453a}100%{background:rgba(106,63,208,.35)}}
+#infView{position:relative;flex:1;overflow:hidden;background:#fffdf8}
+#infStrip{position:absolute;left:0;top:0;right:0;will-change:transform;transition:transform .32s ease-out}
+.infrow{position:absolute;left:0;line-height:0}
+.infrow .vf-infn{transition:opacity .1s}
+.infrow .vf-infn.gone{opacity:0}
+.infflash{position:absolute;top:0;bottom:0;pointer-events:none;border-radius:6px;animation:infFl .9s forwards}
+.infflash.ok{background:rgba(43,179,90,.28)}
+.infflash.bad{background:rgba(224,69,58,.28)}
+@keyframes infFl{0%{opacity:1}100%{opacity:0}}
+#infCur{position:absolute;left:0;top:0;width:18px;pointer-events:none;z-index:2;border-radius:9px;will-change:transform;
+  background:linear-gradient(90deg,rgba(106,63,208,0) 0,rgba(106,63,208,.13) 30%,rgba(106,63,208,.13) 70%,rgba(106,63,208,0) 100%)}
+#infCur::after{content:"";position:absolute;left:8px;top:0;bottom:0;width:2px;background:rgba(106,63,208,.8);border-radius:2px}
+#infCur.idle{opacity:.55}
 #infMsg{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:rgba(40,30,70,.88);color:#fff;padding:7px 16px;border-radius:10px;font-size:15px;z-index:3;max-width:90%;text-align:center}
 #infMsg[hidden]{display:none}
 /* 手机横屏等矮屏：工具栏移到左侧竖排，高度全部留给谱面 */
@@ -310,7 +313,7 @@ body.inf #bPrev,body.inf #bNext,body.inf #lLevelBox,body.inf #lExBox,body.inf #b
     <span id="infDots"></span>
     <span class="tot">总共弹对 <b id="infTotal">0</b> 次<small id="infSess"></small></span>
   </div>
-  <div id="infView"><div id="infStrip"></div><div id="infSig"></div><div id="infLine"></div><div id="infMsg" hidden></div></div>
+  <div id="infView"><div id="infStrip"><div id="infCur"></div></div><div id="infMsg" hidden></div></div>
 </section></main>
 <div id="kbd"></div></div>
 <div id="loading"><div>正在谱写乐曲…</div><div id="loadTrack"><div id="loadBar"></div></div></div>
@@ -368,12 +371,12 @@ body.inf #bPrev,body.inf #bNext,body.inf #lLevelBox,body.inf #lExBox,body.inf #b
   </ul>
   <h3>无限视奏（∞ 按钮）</h3>
   <ul>
-    <li>和分级练习、学曲子分开的一种练法：谱子排成一长条，从右往左自己滚动，<b>永远弹不完</b>。按 ▶（或在琴上弹任意键）开始，先打一小节预备拍。再点“∞ 回到分级练习”退出。</li>
-    <li><b>正在弹的小节变成空白</b>：一个小节一开始弹，它（和前面弹过的）就从谱上消失，逼着眼睛一直看后面一小节——边弹这一小节，边读下一小节。</li>
-    <li><b>每小节马上判</b>：这一小节每个音都准时弹对（早晚 0.25 秒内）、一个错键都没有、比四分音符长的音按够六成时值才抬手，才算弹对。演奏线闪绿是对、闪红是错；上方的小圆点是最近的结果（方点是复习的小节）。</li>
+    <li>和分级练习、学曲子分开的一种练法：谱子每行 4 小节，光标按速度从左往右走，一行弹完整页往上滚一行（和读谱一样从上往下读），<b>永远弹不完</b>。按 ▶（或在琴上弹任意键）开始，先打一小节预备拍。再点“∞ 回到分级练习”退出。</li>
+    <li><b>正在弹的小节变成空白</b>：一个小节一开始弹，它（和前面弹过的）的音符就消失，逼着眼睛一直看后面一小节——边弹这一小节，边读下一小节。五线谱和光标留着：光标照样按速度走过空白的小节，<b>光标碰到小节线就是这一小节的第一拍</b>，可以看出自己弹早了还是晚了。</li>
+    <li><b>每小节马上判</b>：这一小节每个音都准时弹对（早晚 0.25 秒内）、一个错键都没有、比四分音符长的音按够六成时值才抬手，才算弹对。判完这一小节闪绿是对、闪红是错；上方的小圆点是最近的结果（方点是复习的小节）。</li>
     <li><b>弹错的小节会再出现</b>（标着“复习”）：第一次隔 3 个小节左右，复习弹对了下一次隔 8 个、再 20 个、再 45 个，越隔越久，按记忆曲线排；复习弹错了就从最短的间隔重新来。</li>
     <li><b>自动调难度</b>：难度分成 998 个水平，对到分级练习从“入门”第 1 首到“十级”第 198 首的谱写方法（上方写着相当于哪一级第几首）。每个第一次见到的小节弹对就升一点、弹错就降多一点（降的是升的 7/3 倍），长期下来停在<b>七成新小节一次就能弹对</b>的难度。每次开练时一步调 4 个水平，难度每换一次方向步子减半，最小 1 个水平：先快快找到位置，再细调；连着 8 个新小节都对、或连着 3 个都错，步子加倍（最大 4）。谱子每 4 小节谱写一段，所以难度的变化要过几小节才看得到。</li>
-    <li><b>手停了不算错</b>：一整个小节一个键都没按，就当你在做别的事：这一小节不判、水平不降，谱子停下来；如果前一小节是弹到一半停下的，那一小节也不算。弹任意键从停下的地方接着弹（先打一小节预备拍）。</li>
+    <li><b>谱子不停，手停了不算错</b>：一个小节没跟上、一个键都没按，谱子照样往下走；接着又弹了，那一小节算没弹对。连着两个小节以上、并且 6 秒以上一个键都没按，才当作手停了（在做别的事）：这几小节不算、水平不降，谱子停在你停下的地方；如果停之前那一小节是弹到一半停下的，那一小节也不算。弹任意键从停下的地方接着弹（先打一小节预备拍）。</li>
     <li>水平和<b>总共弹对的触键次数</b>记在这台设备上：下次打开从上次的水平接着练。也可以在“水平”里自己选一个，从那里重新开始。“节拍器”打勾会一直打拍子；“速度”滑块照样有效（谱上写的是实际速度）。无限视奏不管“我弹”设置，谱上写的都要弹。</li>
   </ul>
   <h3>快捷键</h3>
