@@ -138,6 +138,34 @@ body.nomidi .midi{display:none!important}
 #help .close{float:right;border:none;background:#eee;border-radius:6px;padding:4px 10px;cursor:pointer}
 /* iPad 横屏等中等宽度：顶栏保持一行 */
 @media (max-width:1300px){.brand{display:none}#spd{width:110px}#top .row{gap:8px 10px}}
+/* 无限视奏 */
+#inf{display:none}
+body.inf #score{display:none}
+body.inf #inf{display:flex;flex-direction:column;height:100%}
+body.inf #bPrev,body.inf #bNext,body.inf #lLevelBox,body.inf #lExBox,body.inf #bLearn,body.inf #bRec,body.inf #bBack,body.inf #status,body.inf #bNew,body.inf #learnPanel{display:none!important}
+#top #bInf{background:#6a3fd0;border-color:#6a3fd0;color:#fff}
+.inf-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;background:#f6f1ff;border-bottom:1px solid #ddd2f5;font-size:14px;color:#3b2d63}
+.inf-head .ttl{font-size:17px;font-weight:700;color:#4b2aa8}
+.inf-head select{font-size:15px;font-weight:700}
+.inf-head .tot{margin-left:auto;font-size:15px}
+.inf-head .tot b{font-size:22px;color:#1f8a4c}
+#infWhere,#infRate{color:#6b6280;font-size:13px}
+#infDots{display:inline-flex;gap:3px;align-items:center}
+#infDots i{display:inline-block;width:10px;height:10px;border-radius:50%;background:#2bb35a}
+#infDots i.bad{background:#e0453a}
+#infDots i.rv{border-radius:2px}
+#infView{position:relative;flex:1;overflow:hidden;background:#fffdf8;display:flex;align-items:center}
+#infStrip{position:absolute;left:0;top:50%;height:0;will-change:transform}
+.infbar{position:absolute;top:0;transform:translateY(-50%);transition:opacity .12s}
+.infbar.gone{opacity:0}
+#infSig{position:absolute;left:0;top:50%;transform:translateY(-50%);background:#fffdf8;z-index:2;line-height:0}
+#infLine{position:absolute;top:8%;bottom:8%;width:3px;border-radius:2px;background:rgba(106,63,208,.35)}
+#infLine.ok{animation:infOk .5s}
+#infLine.bad{animation:infBad .5s}
+@keyframes infOk{0%{background:#2bb35a;box-shadow:0 0 12px #2bb35a}100%{background:rgba(106,63,208,.35)}}
+@keyframes infBad{0%{background:#e0453a;box-shadow:0 0 12px #e0453a}100%{background:rgba(106,63,208,.35)}}
+#infMsg{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:rgba(40,30,70,.88);color:#fff;padding:7px 16px;border-radius:10px;font-size:15px;z-index:3;max-width:90%;text-align:center}
+#infMsg[hidden]{display:none}
 /* 手机横屏等矮屏：工具栏移到左侧竖排，高度全部留给谱面 */
 .short{display:none}
 @media (max-height:520px){
@@ -163,6 +191,9 @@ body.nomidi .midi{display:none!important}
   #learnPanel .row{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px 8px;font-size:14px;padding:10px}
   #learnPanel label{display:flex;flex-wrap:wrap}
   #bLearn{grid-column:span 2}
+  #bInf{grid-column:span 2}
+  .inf-head{padding:4px 8px;gap:3px 10px;font-size:12px}
+  #infWhere{display:none}
   #bBack{grid-column:span 2;font-size:12px;padding:4px 2px!important}
   .ex-head{padding:3px 2px 0}
   .ex-no{font-size:13px}
@@ -207,6 +238,7 @@ body.nomidi .midi{display:none!important}
     <button id="bSet">⚙<span class="long"> 设置</span></button>
     <button id="bHelp">?<span class="long"> 说明</span></button>
     <button id="bLearn">📖<span class="long"> 学曲子</span></button>
+    <button id="bInf" title="谱子自己滚动、永远弹不完；正在弹的小节变空白，逼着看下一小节">∞<span class="long"> 无限视奏</span><span class="short">无限</span></button>
     <button id="bRec" title="录下你弹的，给出练习建议">🎙<span class="long"> 录音分析</span></button>
     <div id="midiHud"></div>
     <div id="status"></div>
@@ -268,7 +300,18 @@ body.nomidi .midi{display:none!important}
     </div>
   </div>
 </header>
-<div id="main"><main id="wrap"><div id="score"><div id="cursor"><div id="cbadge"></div></div></div></main>
+<div id="main"><main id="wrap"><div id="score"><div id="cursor"><div id="cbadge"></div></div></div>
+<section id="inf">
+  <div class="inf-head">
+    <span class="ttl">∞ 无限视奏</span>
+    <label>水平 <select id="infLv" title="自己选一个水平，从这里重新开始"></select><small> / 998</small></label>
+    <span id="infWhere"></span>
+    <span id="infRate"></span>
+    <span id="infDots"></span>
+    <span class="tot">总共弹对 <b id="infTotal">0</b> 次<small id="infSess"></small></span>
+  </div>
+  <div id="infView"><div id="infStrip"></div><div id="infSig"></div><div id="infLine"></div><div id="infMsg" hidden></div></div>
+</section></main>
 <div id="kbd"></div></div>
 <div id="loading"><div>正在谱写乐曲…</div><div id="loadTrack"><div id="loadBar"></div></div></div>
 <div id="toast"></div>
@@ -322,6 +365,16 @@ body.nomidi .midi{display:none!important}
     <li><b>易错小节</b>：每遍的对错按小节累计，越常错的小节底色越红，下次先练那几小节。“我弹”选右手或左手就是分手练习，另一只手由电脑弹。</li>
     <li><b>铁血丹心</b>：点“📖 学曲子”里的“简易版”“过渡版”或“原谱”按钮直接打开，谱子就在页面里，不用链接。自己载入的曲子可以点“🔗 这首曲子的链接”生成一个链接发到别的设备上（整份谱压缩在链接里，只发给自己）。</li>
     <li>有反复记号的曲子（包括 D.C.、D.S.、Fine、Coda）会按演奏顺序展开，小节号按展开后的顺序编。</li>
+  </ul>
+  <h3>无限视奏（∞ 按钮）</h3>
+  <ul>
+    <li>和分级练习、学曲子分开的一种练法：谱子排成一长条，从右往左自己滚动，<b>永远弹不完</b>。按 ▶（或在琴上弹任意键）开始，先打一小节预备拍。再点“∞ 回到分级练习”退出。</li>
+    <li><b>正在弹的小节变成空白</b>：一个小节一开始弹，它（和前面弹过的）就从谱上消失，逼着眼睛一直看后面一小节——边弹这一小节，边读下一小节。</li>
+    <li><b>每小节马上判</b>：这一小节每个音都准时弹对（早晚 0.25 秒内）、一个错键都没有、比四分音符长的音按够六成时值才抬手，才算弹对。演奏线闪绿是对、闪红是错；上方的小圆点是最近的结果（方点是复习的小节）。</li>
+    <li><b>弹错的小节会再出现</b>（标着“复习”）：第一次隔 3 个小节左右，复习弹对了下一次隔 8 个、再 20 个、再 45 个，越隔越久，按记忆曲线排；复习弹错了就从最短的间隔重新来。</li>
+    <li><b>自动调难度</b>：难度分成 998 个水平，对到分级练习从“入门”第 1 首到“十级”第 198 首的谱写方法（上方写着相当于哪一级第几首）。每个第一次见到的小节弹对就升一点、弹错就降多一点（降的是升的 7/3 倍），长期下来停在<b>七成新小节一次就能弹对</b>的难度。每次开练时一步调 4 个水平，难度每换一次方向步子减半，最小 1 个水平：先快快找到位置，再细调；连着 8 个新小节都对、或连着 3 个都错，步子加倍（最大 4）。谱子每 4 小节谱写一段，所以难度的变化要过几小节才看得到。</li>
+    <li><b>手停了不算错</b>：一整个小节一个键都没按，就当你在做别的事：这一小节不判、水平不降，谱子停下来；如果前一小节是弹到一半停下的，那一小节也不算。弹任意键从停下的地方接着弹（先打一小节预备拍）。</li>
+    <li>水平和<b>总共弹对的触键次数</b>记在这台设备上：下次打开从上次的水平接着练。也可以在“水平”里自己选一个，从那里重新开始。“节拍器”打勾会一直打拍子；“速度”滑块照样有效（谱上写的是实际速度）。无限视奏不管“我弹”设置，谱上写的都要弹。</li>
   </ul>
   <h3>快捷键</h3>
   <p><kbd>空格</kbd> 播放/暂停　<kbd>←</kbd><kbd>→</kbd>（或 <kbd>PgUp</kbd><kbd>PgDn</kbd>）上一首/下一首　<kbd>↑</kbd><kbd>↓</kbd> 速度　<kbd>M</kbd> 节拍器　<kbd>L</kbd> 循环</p>
@@ -2164,6 +2217,7 @@ function setSpeed(v) {
   // 已经排好“下一遍从头开始”的时间点时不插新锚点（新速度从下一遍生效）
   if (P.playing && P.mode === 'play') { const now = AU.ctx.currentTime; if (!P.anchors.some((a) => a.ctx > now)) { P.anchors.push({ ctx: now, t0: posT0(now), f: factor() }); P.anchors = P.anchors.filter((a, i, arr) => i >= arr.length - 3); } }
   updateSpeedLabel();
+  if (INF.active) infSpeedChanged();
   learnOnSpeed(v);
 }
 function locateBar(t) {
@@ -2357,8 +2411,9 @@ setInterval(() => { if (HUD.note && performance.now() - HUD.noteT >= 1500) { HUD
 function onNoteOn(m, vel) {
   keyHl(m, true, 'user');
   HUD.note = noteName(m); HUD.noteT = performance.now(); hud();
-  if (!P.playing && !onNoteOn.hinted) { onNoteOn.hinted = true; toast('已收到琴键：按 ▶ 播放后跟着弹，弹对变绿、漏掉变红；想让光标等你，在设置里打开“等待模式”'); }
+  if (!P.playing && !INF.active && !onNoteOn.hinted) { onNoteOn.hinted = true; toast('已收到琴键：按 ▶ 播放后跟着弹，弹对变绿、漏掉变红；想让光标等你，在设置里打开“等待模式”'); }
   if (S.settings.midiSound && AU.ctx) AU.note(m, AU.ctx.currentTime, 0.6, 0.4 + vel / 200);
+  if (INF.active) return infNoteOn(m);   // 无限视奏自己判（见 inf.js）
   if (!P.playing) return;
   if (LM.active && planListening()) return;   // “先听一遍”这一步不评分
   if (P.mode === 'follow') return followNote(m);
@@ -2388,6 +2443,7 @@ function onNoteOn(m, vel) {
 const HOLD_FRAC = 0.6;
 function onNoteOff(m) {
   keyHl(m, false, 'user');
+  if (INF.active) return infNoteOff(m);
   const h = MIDI.down.get(m); if (!h) return;
   MIDI.down.delete(m);
   if (h.follow) {   // 学曲子等待模式（按原速判）：从自己按下去的时刻算
@@ -2600,9 +2656,9 @@ function toast(msg, sticky) {
 }
 // 一首的成绩留在屏幕上，直到在下一首（或重弹的这一首）里弹对第一个音；没在播放时 10 秒后自己消失
 function toastUnstick() { if (!toast.sticky) return; toast.sticky = false; clearTimeout(toast._t); $('toast').classList.remove('show'); }
-function updatePlayBtn() { $('bPlay').innerHTML = P.playing ? '❚❚ 暂停' : '▶ 播放'; $('bPlay').classList.toggle('on', P.playing); hud(); }
+function updatePlayBtn() { const on = INF.active ? INF.run : P.playing; $('bPlay').innerHTML = on ? '❚❚ 暂停' : (INF.active ? '▶ 开始' : '▶ 播放'); $('bPlay').classList.toggle('on', on); hud(); }
 function updateSpeedLabel() {
-  const ex = S.exs[P.playing ? P.curEx : S.cur.ex];
+  const ex = INF.active ? infReadBar()?.ex : S.exs[P.playing ? P.curEx : S.cur.ex];   // 无限视奏：正在读的小节的速度
   const bpm = ex ? Math.round(ex.bpm * factor()) : 0;
   $('spdTxt').innerHTML = `${S.settings.speed}%` + (ex ? `<span class="bpm"> · ♩=${bpm}</span>` : '');
   $('spd').value = S.settings.speed;
@@ -2715,9 +2771,9 @@ function initUI() {
     $('recOv').hidden = false;
   };
   $('recClose').onclick = () => { $('recOv').hidden = true; };
-  $('bPlay').onclick = () => (P.playing ? stopPlay(true) : startPlay());
-  $('bPrev').onclick = () => seek((P.playing ? P.curEx : S.cur.ex) - (S.cur.bar > 0 && !P.playing ? 0 : 1), 0);
-  $('bNext').onclick = () => seek((P.playing ? P.curEx : S.cur.ex) + 1, 0);
+  $('bPlay').onclick = () => (INF.active ? infToggle() : P.playing ? stopPlay(true) : startPlay());
+  $('bPrev').onclick = () => INF.active || seek((P.playing ? P.curEx : S.cur.ex) - (S.cur.bar > 0 && !P.playing ? 0 : 1), 0);
+  $('bNext').onclick = () => INF.active || seek((P.playing ? P.curEx : S.cur.ex) + 1, 0);
   $('spd').oninput = (e) => setSpeed(+e.target.value);
   $('spdDn').onclick = () => setSpeed(clamp(S.settings.speed - 5, 30, 150));
   $('spdUp').onclick = () => setSpeed(clamp(S.settings.speed + 5, 30, 150));
@@ -2828,17 +2884,19 @@ async function main() {
   loadSettings();
   buildKeyboard();
   initUI();
+  infInitUI();
   applySettingsToUI();
   const h = parseInt((location.hash || '').slice(1), 10);
   const seed = Number.isFinite(h) && h > 0 ? h : Math.floor(Math.random() * 900000) + 100000;
   const lvl = lastLevel();
   await regenerate(seed, lvl);
   await learnRestore(initHash);
+  if (lsGet('sr.mode', 'sight') === 'inf' && !LM.active) await infEnter();   // 上次停在无限视奏：直接回到那里
   requestAnimationFrame(frame);
   // 通过歌曲链接打开时直接看谱，不弹使用说明
   try { if (!localStorage.getItem('sr.seenHelp') && !isSongLink(initHash)) { $('help').classList.add('show'); localStorage.setItem('sr.seenHelp', '1'); } } catch (e) { }
 }
-window.__SR = { genChords, genFeel, FEEL_PROGS, chordVoice, levelPosGet, onNoteOff, planGo, planStepLabel, planSteps, unrollOrder, pop909ToPiece, pop909clToPiece, get LM() { return LM; }, get SCL() { return SC.L; }, learnPages, parseMusicXML, parseMidi, midiToPiece, unzipMusicXML, inflateJS, learnEnter, learnExit, buildTimeline, renderAll, ensureRendered, AU, MIDI, onNoteOn, FOL, SC, posT0, setSpeed, S, P, genExercise, genRhythm, validatePiece, LEVELS, EX_PER_LEVEL, generateAll, seek, startPlay, stopPlay, buildBarVF, modsWidth };
+window.__SR = { genChords, genFeel, FEEL_PROGS, chordVoice, levelPosGet, onNoteOff, planGo, planStepLabel, planSteps, unrollOrder, pop909ToPiece, pop909clToPiece, get LM() { return LM; }, get INF() { return INF; }, infMap, get SCL() { return SC.L; }, learnPages, parseMusicXML, parseMidi, midiToPiece, unzipMusicXML, inflateJS, learnEnter, learnExit, buildTimeline, renderAll, ensureRendered, AU, MIDI, onNoteOn, FOL, SC, posT0, setSpeed, S, P, genExercise, genRhythm, validatePiece, LEVELS, EX_PER_LEVEL, generateAll, seek, startPlay, stopPlay, buildBarVF, modsWidth };
 window.addEventListener('DOMContentLoaded', main);
 
 // 内置曲谱（deflate-raw + base64url，tools/make_songs.py 生成）
@@ -4801,6 +4859,340 @@ async function learnRestore(initHash) {
   if (lsGet('sr.mode', 'sight') !== 'learn') return;
   const id = lsGet('sr.lastPiece', null);
   if (id && pieceList().some((p) => p.id === id)) await learnEnter(id);
+}
+
+/* ======================= 无限视奏 =======================
+ * 和分级练习、学曲子分开的一种练法：谱子排成一长条从右往左自己滚动，永远弹不完。
+ * 1. 正在弹的小节一开始就变成空白（前面弹过的也是空白），逼着眼睛看后面一小节。
+ * 2. 每个小节弹完马上判：全部音准时弹对、没有错键、长音没抬早，才算这一小节弹对。
+ *    新小节没弹对，同一个小节过一会儿会再出现（复习）；复习弹对了，下一次隔得更久，弹错又从最短的间隔开始：
+ *    间隔 3、8、20、45 个小节（越来越长，按记忆曲线排）。复习的小节不参与调难度。
+ * 3. 难度分成 998 个水平（用户要求，定位更准），对到分级练习“入门”到“十级”的谱写方法（11 级 × 198 首，水平 1 是入门第 1 首，998 是十级第 198 首）。
+ *    每个第一次见到的小节都调一次水平（加权升降法）：弹对 +步长、弹错 −步长×7/3，长期下来正好停在“七成小节一次弹对”的难度。
+ *    步长每次开练从 4 个水平开始，难度每换一次方向（升变降、降变升）减半，最小 1 个水平：先快快找到位置，再细调；
+ *    连着 8 个新小节都弹对、或连着 3 个都弹错（水平明显不合适了），步长加倍，最大 4。
+ *    谱子每 4 小节谱写一段，用的是写这一段时的水平。
+ * 4. 一整个小节一个键都没按：当作手停了（在做别的事），这一小节不判、不降水平，暂停；
+ *    如果前一小节是弹到一半停下的（后面的音都没弹、也没有错键），那一小节也不算，回到它重来。弹任意键（或 ▶）继续，先打一小节预备拍。
+ * 记在这台设备上：水平（下次从这里接着练）、总共弹对的触键次数。 */
+const INF_N = 998;
+const INF_STEP0 = 4, INF_STEP_MIN = 1, INF_DOWN_K = 0.7 / 0.3;
+const INF_GAPS = [3, 8, 20, 45];
+const INF_W = 0.25;   // 早晚 0.25 秒内算准时（和分级练习一样）
+const INF_GEO = { ty: 40, by: 185, H: 335 };
+const INF_PLAYX = 178;   // 演奏线离左边多远（未缩放）：线的左边固定画着正在读的小节的谱号、调号、拍号
+const INF = { active: false, run: false, lv: 1, total: 0, sess: 0, bars: [], buf: [], reviews: [], appended: 0, chunkId: 0, recent: [], dots: [], step: INF_STEP0, lastDir: 0, runLen: 0, down: new Map(), zoom: 1, cur: 0, timer: null, raf: 0, x: 0 };
+
+function infLoad() { const d = lsGet('sr.inf', {}); INF.lv = clamp(+d.lv || 1, 1, INF_N); INF.total = Math.max(0, d.total | 0); }
+function infSave() { lsSet('sr.inf', { lv: INF.lv, total: INF.total }); }
+function infLvInt() { return clamp(Math.round(INF.lv), 1, INF_N); }
+// 水平 1–998 → 分级练习的级别（0 = 入门 … 10 = 十级）和这一级里的第几首
+function infMap(n) { const g = Math.round((n - 1) * (11 * EX_PER_LEVEL - 1) / (INF_N - 1)); return { li: Math.floor(g / EX_PER_LEVEL), ei: g % EX_PER_LEVEL }; }
+function infGen(src) {
+  const pc = genExercise(src.li, src.ei, src.seed, 4);
+  fgSightApply(pc, S.settings.fing !== false);
+  return pc;
+}
+function infChunk() {
+  const n = infLvInt(), { li, ei } = infMap(n);
+  const src = { li, ei, seed: 1 + Math.floor(Math.random() * 1e9), n };
+  const pc = infGen(src), id = ++INF.chunkId;
+  pc.bars.forEach((bar, bi) => INF.buf.push({ bar, ex: { key: pc.key, ts: pc.ts, bpm: pc.bpm, tex: pc.tex }, src, bi, runKey: 'c' + id }));
+}
+function infAppend() {
+  const last = INF.bars[INF.bars.length - 1];
+  let it;
+  const due = INF.reviews.filter((r) => r.due <= INF.appended).sort((a, b) => a.due - b.due)[0];
+  if (due && !(last && last.review != null)) {   // 复习的小节不连着出两个
+    INF.reviews.splice(INF.reviews.indexOf(due), 1);
+    const pc = infGen(due.src);
+    it = { bar: pc.bars[due.bi], ex: { key: pc.key, ts: pc.ts, bpm: pc.bpm, tex: pc.tex }, src: due.src, bi: due.bi, review: due.stage, runKey: 'r' + (++INF.chunkId) };
+  } else { if (!INF.buf.length) infChunk(); it = INF.buf.shift(); }
+  INF.appended++;
+  it.keyChg = !!last && last.ex.key.name !== it.ex.key.name;
+  it.tsChg = !!last && last.ex.ts.name !== it.ex.ts.name;
+  it.bpmChg = !last || last.ex.bpm !== it.ex.bpm;
+  it.x = last ? last.x + last.w : 0;
+  infRender(it);
+  if (last && last.t1 != null) infTime(it, last.t1);
+  INF.bars.push(it);
+}
+// 一个小节画成一个 SVG。谱号、调号、拍号固定画在演奏线左边（infSig）；谱条里只在调号、拍号改变的地方画，速度变了写 ♩=
+function infRender(it) {
+  const { bar, ex } = it, z = INF.zoom;
+  if (it.el) it.el.remove();
+  buildBarVF(ex, bar);
+  const minW = bar.vf.minW;
+  const notesW = Math.round(Math.max(120, minW * clamp(1.5 - minW / 900, 1.06, 1.45) + 26) * 1.2);
+  const div = document.createElement('div'); div.className = 'infbar'; div.style.left = it.x * z + 'px';
+  if (it.blank) div.classList.add('gone');
+  $('infStrip').appendChild(div);
+  const top = new VF.Stave(0, INF_GEO.ty, 1000), bot = new VF.Stave(0, INF_GEO.by, 1000);
+  top.setBegBarType(VF.Barline.type.NONE); bot.setBegBarType(VF.Barline.type.NONE);
+  const prev = INF.bars[INF.bars.indexOf(it) - 1] || INF.bars[INF.bars.length - 1];
+  if (it.keyChg && prev) { top.addKeySignature(ex.key.name, prev.ex.key.name); bot.addKeySignature(ex.key.name, prev.ex.key.name); }
+  if (it.tsChg) { top.addTimeSignature(ex.ts.name); bot.addTimeSignature(ex.ts.name); }
+  if (it.bpmChg) { const bpm = Math.round(ex.bpm * factor()); top.setTempo(ex.ts.comp ? { duration: 'q', dots: 1, bpm: Math.round(bpm / 1.5) } : { duration: 'q', bpm }, -6); }
+  const sx = Math.max(top.getNoteStartX(), bot.getNoteStartX());
+  const w = it.w || Math.round(sx + notesW);
+  top.setWidth(w); bot.setWidth(w);
+  const r = new VF.Renderer(div, VF.Renderer.Backends.SVG);
+  r.resize(Math.ceil((w + 2) * z), Math.ceil(INF_GEO.H * z));
+  const ctx = r.getContext(); ctx.scale(z, z);
+  top.setContext(ctx); bot.setContext(ctx);
+  top.setNoteStartX(sx); bot.setNoteStartX(sx);
+  top.draw(); bot.draw();
+  new VF.StaveConnector(top, bot).setType('singleRight').setContext(ctx).draw();
+  if (it.review != null) { ctx.save(); ctx.setFont('Arial', 13, 'bold'); ctx.setFillStyle('#c26a00'); ctx.fillText('复习', sx, INF_GEO.by + 112); ctx.restore(); }
+  const { T, B, fmt } = bar.vf;
+  T.notes.forEach((n) => n.setStave(top)); B.notes.forEach((n) => n.setStave(bot));
+  fmt.format([...T.voices, ...B.voices], Math.max(30, top.getNoteEndX() - sx - 14));
+  for (const [h, V, st] of [['rh', T, top], ['lh', B, bot]]) {
+    V.voices.forEach((v) => v.draw(ctx, st));
+    V.beams.forEach((b) => b.setContext(ctx).draw());
+    V.tuplets.forEach((t) => t.setContext(ctx).draw());
+    drawFingerings(ctx, bar[h], h, st, V.tuplets);
+  }
+  bar.vf = null;
+  it.w = w; it.xs = it.x + sx; it.el = div;
+}
+// 演奏线左边：正在读的那一小节（第一个还没变空白的小节）的谱号、调号、拍号
+function infReadBar() { return INF.bars.find((b) => !b.blank) || INF.bars[INF.bars.length - 1]; }
+function infSig() {
+  const it = infReadBar();
+  if (!it) return;
+  const clefOf = (h) => (it.bar.clef && it.bar.clef[h]) || (h === 'rh' ? 'treble' : 'bass');
+  const bpm = Math.round(it.ex.bpm * factor());
+  const k = [it.ex.key.name, it.ex.ts.name, clefOf('rh'), clefOf('lh'), INF.zoom, bpm].join('|');
+  if (INF.sigK === k) return;
+  INF.sigK = k; updateSpeedLabel();
+  const el = $('infSig'), z = INF.zoom; el.innerHTML = '';
+  const W = INF_PLAYX - 10;
+  const r = new VF.Renderer(el, VF.Renderer.Backends.SVG);
+  r.resize(Math.ceil(W * z), Math.ceil(INF_GEO.H * z));
+  const ctx = r.getContext(); ctx.scale(z, z);
+  const top = new VF.Stave(14, INF_GEO.ty, W - 14), bot = new VF.Stave(14, INF_GEO.by, W - 14);
+  top.addClef(clefOf('rh')).addKeySignature(it.ex.key.name).addTimeSignature(it.ex.ts.name);
+  bot.addClef(clefOf('lh')).addKeySignature(it.ex.key.name).addTimeSignature(it.ex.ts.name);
+  top.setEndBarType(VF.Barline.type.NONE); bot.setEndBarType(VF.Barline.type.NONE);
+  top.setContext(ctx).draw(); bot.setContext(ctx).draw();
+  new VF.StaveConnector(top, bot).setType('brace').setContext(ctx).draw();
+  new VF.StaveConnector(top, bot).setType('singleLeft').setContext(ctx).draw();
+}
+// 排时间：从 t0 起，按这一小节的速度（乘上速度滑块）
+function infTime(it, t0) {
+  const f = factor(), spb = 60 / (it.ex.bpm * 24) / f;
+  it.spb = spb; it.t0 = t0; it.t1 = t0 + it.bar.len * spb;
+  it.exp = [];
+  for (const h of ['rh', 'lh']) for (const e of it.bar[h]) {
+    if (e.rest) continue;
+    for (const n of e.notes) if (!n.tieStop) it.exp.push({ t: t0 + e.pos * spb, midi: n.midi, len: (n.tieDur || e.dur) * spb, beat: 24 * spb, stacc: e.art === 'a.', hit: false });
+  }
+  it.hit = 0; it.wrong = 0; it.short = 0; it.any = false; it.judged = false; it.clicked = false; it.lastHitT = null;
+}
+function infNextXs(k) { const b = INF.bars[k], n = INF.bars[k + 1]; return n ? n.xs : b.x + b.w; }
+function infXAt(t) {
+  const k = INF.cur, b = INF.bars[k];
+  if (!b) return 0;
+  if (!INF.run || b.t0 == null || t <= b.t0) return b.xs;
+  return b.xs + clamp((t - b.t0) / (b.t1 - b.t0), 0, 1) * (infNextXs(k) - b.xs);
+}
+
+/* ---------------- 进入、退出、开始、暂停 ---------------- */
+async function infEnter() {
+  if (LM.active) await learnExit();
+  if (P.playing) stopPlay(false);
+  infLoad();
+  INF.active = true; INF.run = false; INF.sess = 0; INF.step = INF_STEP0; INF.lastDir = 0; INF.runLen = 0; INF.recent = []; INF.dots = []; INF.reviews = []; INF.buf = []; INF.appended = 0;
+  document.body.classList.add('inf');
+  lsSet('sr.mode', 'inf');
+  $('bInf').innerHTML = '↩<span class="long"> 回到分级练习</span><span class="short">分级</span>';
+  infReset();
+  infMsg(`从水平 ${infLvInt()} 开始。按 ▶（或弹任意键）开始，先打一小节预备拍`);
+  infHead(); updatePlayBtn();
+  if (!INF.raf) INF.raf = requestAnimationFrame(infFrame);
+}
+function infExit() {
+  infStop();
+  INF.active = false;
+  document.body.classList.remove('inf');
+  lsSet('sr.mode', 'sight');
+  $('bInf').innerHTML = '∞<span class="long"> 无限视奏</span><span class="short">无限</span>';
+  $('infStrip').innerHTML = ''; INF.bars = [];
+  updatePlayBtn();
+}
+// 清空谱条，从当前水平重新谱写
+function infReset() {
+  infStop();
+  INF.zoom = clamp(($('infView').clientHeight || 400) / INF_GEO.H, 0.55, 1.15);
+  $('infStrip').innerHTML = ''; INF.bars = []; INF.buf = []; INF.cur = 0; INF.sigK = null;
+  infFill();
+  infScroll();
+}
+function infViewW() { return ($('infView').clientWidth || window.innerWidth) / INF.zoom; }
+function infFill() {
+  const need = INF.x + infViewW() + 120;
+  let guard = 0;
+  while (guard++ < 40 && (INF.bars.length < INF.cur + 4 || (() => { const l = INF.bars[INF.bars.length - 1]; return l.x + l.w < need; })())) infAppend();
+}
+async function infStart() {
+  await AU.init();
+  if (!INF.active || INF.run) return;
+  const k = clamp(INF.cur, 0, INF.bars.length - 1), b = INF.bars[k];
+  const now = AU.ctx.currentTime + 0.15;
+  const spb = 60 / (b.ex.bpm * 24) / factor();
+  for (let x = 0; x < b.bar.len - 1e-6; x += b.ex.ts.beat) AU.click(now + x * spb, x === 0);   // 预备拍：一小节
+  let t = now + b.bar.len * spb;
+  for (let i = k; i < INF.bars.length; i++) { const it = INF.bars[i]; infTime(it, t); t = it.t1; it.blank = false; it.el.classList.remove('gone'); }
+  INF.run = true;
+  INF.timer = setInterval(infTick, 25);
+  infMsg('');
+  updatePlayBtn();
+}
+function infStop() { if (INF.timer) clearInterval(INF.timer); INF.timer = null; INF.run = false; INF.down.clear(); }
+// 暂停在第 k 小节：从它起的小节都还没判，下次从它接着弹
+function infPause(k, why) {
+  infStop();
+  INF.cur = clamp(k, 0, INF.bars.length - 1);
+  for (let i = INF.cur; i < INF.bars.length; i++) { const it = INF.bars[i]; it.t0 = it.t1 = null; it.judged = false; it.blank = false; it.el.classList.remove('gone'); }
+  infMsg(why);
+  updatePlayBtn();
+}
+function infToggle() { if (INF.run) infPause(INF.cur, '已暂停。按 ▶（或弹任意键）从这一小节接着弹，先打一小节预备拍'); else infStart(); }
+
+/* ---------------- 走时间、判小节 ---------------- */
+function infTick() {
+  if (!INF.run || !AU.ctx) return;
+  const now = AU.ctx.currentTime;
+  while (INF.cur < INF.bars.length - 1 && INF.bars[INF.cur].t1 <= now) INF.cur++;
+  for (const it of INF.bars) {
+    if (it.t0 == null) continue;
+    if (!it.clicked && it.t0 < now + 0.2) {
+      it.clicked = true;
+      if (S.settings.metro) for (let x = 0; x < it.bar.len - 1e-6; x += it.ex.ts.beat) AU.click(it.t0 + x * it.spb, x === 0);
+    }
+    if (!it.blank && it.t0 <= now + 0.02) { it.blank = true; it.el.classList.add('gone'); }   // 弹到这一小节：变空白
+  }
+  for (const it of INF.bars) {
+    if (!INF.run) break;
+    if (it.t1 != null && !it.judged && now > it.t1 + INF_W + 0.05) infJudge(it);
+  }
+  if (!INF.run) return;
+  infFill();
+  // 去掉滚出屏幕很久的小节
+  while (INF.cur > 4 && INF.bars[0].judged) { const o = INF.bars.shift(); o.el.remove(); INF.cur--; }
+}
+function infJudge(it) {
+  if (!it.exp.length) { it.judged = true; return; }
+  if (!it.any) {   // 一整小节一个键都没按：手停了
+    const k = INF.bars.indexOf(it), p = INF.bars[k - 1];
+    let back = k;
+    if (p && p.judged && !p.ok && p.review == null && p.dLv != null && !p.wrong && !p.short && p.lastHitT != null && p.exp.every((x) => x.hit || x.t > p.lastHitT)) {
+      INF.lv = clamp(INF.lv - p.dLv, 1, INF_N); p.dLv = null;   // 前一小节是弹到一半停下的：也不算
+      INF.recent.pop(); INF.dots.pop();
+      if (p.rev) { const i = INF.reviews.indexOf(p.rev); if (i >= 0) INF.reviews.splice(i, 1); }
+      back = k - 1; infSave();
+    }
+    infPause(back, '手停了，已暂停（不算错，水平不降）。弹任意键（或 ▶）从这里接着弹，先打一小节预备拍');
+    infHead();
+    return;
+  }
+  it.judged = true;
+  const ok = it.hit === it.exp.length && !it.wrong && !it.short;
+  it.ok = ok;
+  if (it.review == null) {
+    const dir = ok ? 1 : -1;
+    if (INF.lastDir && dir !== INF.lastDir) { INF.step = Math.max(INF_STEP_MIN, INF.step / 2); INF.runLen = 0; }
+    INF.lastDir = dir; INF.runLen++;
+    if (INF.runLen >= (ok ? 8 : 3)) { INF.step = Math.min(INF_STEP0, INF.step * 2); INF.runLen = 0; }
+    const d = ok ? INF.step : -INF.step * INF_DOWN_K, before = INF.lv;
+    INF.lv = clamp(INF.lv + d, 1, INF_N); it.dLv = INF.lv - before;
+    INF.recent.push(ok); if (INF.recent.length > 20) INF.recent.shift();
+    if (!ok) { it.rev = { src: it.src, bi: it.bi, stage: 0, due: INF.appended + INF_GAPS[0] }; INF.reviews.push(it.rev); }
+  } else {
+    const st = ok ? it.review + 1 : 0;
+    if (st < INF_GAPS.length) INF.reviews.push({ src: it.src, bi: it.bi, stage: st, due: INF.appended + INF_GAPS[st] });
+  }
+  INF.dots.push({ ok, review: it.review != null }); if (INF.dots.length > 24) INF.dots.shift();
+  const ln = $('infLine'); ln.classList.remove('ok', 'bad'); void ln.offsetWidth; ln.classList.add(ok ? 'ok' : 'bad');
+  infSave(); infHead();
+}
+
+/* ---------------- 琴键 ---------------- */
+function infNoteOn(m) {
+  if (!INF.run) { infStart(); return; }   // 停着的时候弹任意键：开始（这个键不算）
+  const t = AU.ctx.currentTime;
+  const cur = INF.bars[INF.cur];
+  if (cur && cur.t0 != null && t < INF.bars.find((b) => !b.judged && b.t0 != null).t0 - INF_W) return;   // 预备拍里按的不算
+  let best = null, bb = null;
+  for (const it of INF.bars) {
+    if (it.t0 == null || it.judged || t < it.t0 - INF_W || t > it.t1 + INF_W) continue;
+    for (const x of it.exp) if (!x.hit && x.midi === m && Math.abs(x.t - t) <= INF_W && (!best || Math.abs(x.t - t) < Math.abs(best.t - t))) { best = x; bb = it; }
+  }
+  if (best) {
+    best.hit = true; bb.hit++; bb.any = true; bb.lastHitT = Math.max(bb.lastHitT ?? -1e9, best.t);
+    INF.total++; INF.sess++; infSave();
+    if (best.len > best.beat * 1.01 && !best.stacc) INF.down.set(m, { it: bb, until: best.t + HOLD_FRAC * best.len });
+    infHeadTotal();
+  } else {
+    const wb = INF.bars.find((it) => it.t0 != null && !it.judged && t >= it.t0 - INF_W && t < it.t1 - INF_W) || INF.bars.find((it) => it.t0 != null && !it.judged);
+    if (wb) { wb.wrong++; wb.any = true; }
+  }
+}
+function infNoteOff(m) {
+  const h = INF.down.get(m); if (!h) return;
+  INF.down.delete(m);
+  if (!INF.run || h.it.judged || !AU.ctx) return;
+  if (AU.ctx.currentTime < h.until) h.it.short++;   // 长音没按够 60% 就抬手
+}
+
+/* ---------------- 画面 ---------------- */
+function infScroll() {
+  const t = AU.ctx ? AU.ctx.currentTime : 0;
+  INF.x = infXAt(t);
+  $('infStrip').style.transform = `translateX(${Math.round((INF_PLAYX - INF.x) * INF.zoom)}px)`;
+  $('infLine').style.left = INF_PLAYX * INF.zoom + 'px';
+  infSig();
+}
+function infFrame() {
+  INF.raf = 0;
+  if (!INF.active) return;
+  infScroll();
+  INF.raf = requestAnimationFrame(infFrame);
+}
+function infMsg(s) { const el = $('infMsg'); el.textContent = s; el.hidden = !s; }
+function infHeadTotal() { $('infTotal').textContent = INF.total.toLocaleString('zh-CN'); $('infSess').textContent = INF.sess ? `（这次 ${INF.sess}）` : ''; }
+function infHead() {
+  const n = infLvInt(), { li, ei } = infMap(n);
+  const sel = $('infLv'); if (sel.value !== String(n)) sel.value = String(n);
+  $('infWhere').textContent = `相当于分级练习“${LEVELS[li + 3].name}”第 ${ei + 1} 首的难度`;
+  const r = INF.recent, ok = r.filter(Boolean).length;
+  $('infRate').textContent = r.length ? `最近 ${r.length} 个新小节一次弹对 ${ok} 个（${Math.round(100 * ok / r.length)}%，目标 70%）` : '目标：七成新小节一次弹对';
+  $('infDots').innerHTML = INF.dots.map((d) => `<i class="${d.ok ? 'ok' : 'bad'}${d.review ? ' rv' : ''}"></i>`).join('');
+  infHeadTotal();
+}
+function infRelayout() {
+  if (!INF.active) return;
+  INF.zoom = clamp(($('infView').clientHeight || 400) / INF_GEO.H, 0.55, 1.15);
+  for (const it of INF.bars) { it.w = 0; infRender(it); }
+  INF.sigK = null;
+  infFill(); infScroll();
+}
+// 速度滑块动了：已经排好时间的小节按新速度重排（先暂停，弹任意键接着弹），谱上的 ♩= 也跟着改
+function infSpeedChanged() {
+  if (INF.run) infPause(INF.cur, '速度改了，已暂停。按 ▶（或弹任意键）接着弹，先打一小节预备拍');
+  infRelayout();
+}
+function infInitUI() {
+  const sel = $('infLv');
+  for (let i = 1; i <= INF_N; i++) { const o = document.createElement('option'); o.value = i; o.textContent = i; sel.appendChild(o); }
+  sel.onchange = () => {   // 自己选水平：从这个水平重新谱写
+    INF.lv = +sel.value; infSave(); INF.recent = []; INF.step = INF_STEP0; INF.lastDir = 0; INF.runLen = 0;
+    infReset(); infMsg(`从水平 ${infLvInt()} 开始。按 ▶（或弹任意键）开始，先打一小节预备拍`); infHead(); sel.blur();
+  };
+  $('bInf').onclick = () => (INF.active ? infExit() : infEnter());
+  let rt = null;
+  window.addEventListener('resize', () => { if (!INF.active) return; clearTimeout(rt); rt = setTimeout(() => { if (INF.run) infPause(INF.cur, '窗口大小变了，已暂停。按 ▶（或弹任意键）接着弹'); infRelayout(); }, 250); });
 }
 </script>
 </body>

@@ -1825,6 +1825,7 @@ function setSpeed(v) {
   // 已经排好“下一遍从头开始”的时间点时不插新锚点（新速度从下一遍生效）
   if (P.playing && P.mode === 'play') { const now = AU.ctx.currentTime; if (!P.anchors.some((a) => a.ctx > now)) { P.anchors.push({ ctx: now, t0: posT0(now), f: factor() }); P.anchors = P.anchors.filter((a, i, arr) => i >= arr.length - 3); } }
   updateSpeedLabel();
+  if (INF.active) infSpeedChanged();
   learnOnSpeed(v);
 }
 function locateBar(t) {
@@ -2018,8 +2019,9 @@ setInterval(() => { if (HUD.note && performance.now() - HUD.noteT >= 1500) { HUD
 function onNoteOn(m, vel) {
   keyHl(m, true, 'user');
   HUD.note = noteName(m); HUD.noteT = performance.now(); hud();
-  if (!P.playing && !onNoteOn.hinted) { onNoteOn.hinted = true; toast('已收到琴键：按 ▶ 播放后跟着弹，弹对变绿、漏掉变红；想让光标等你，在设置里打开“等待模式”'); }
+  if (!P.playing && !INF.active && !onNoteOn.hinted) { onNoteOn.hinted = true; toast('已收到琴键：按 ▶ 播放后跟着弹，弹对变绿、漏掉变红；想让光标等你，在设置里打开“等待模式”'); }
   if (S.settings.midiSound && AU.ctx) AU.note(m, AU.ctx.currentTime, 0.6, 0.4 + vel / 200);
+  if (INF.active) return infNoteOn(m);   // 无限视奏自己判（见 inf.js）
   if (!P.playing) return;
   if (LM.active && planListening()) return;   // “先听一遍”这一步不评分
   if (P.mode === 'follow') return followNote(m);
@@ -2049,6 +2051,7 @@ function onNoteOn(m, vel) {
 const HOLD_FRAC = 0.6;
 function onNoteOff(m) {
   keyHl(m, false, 'user');
+  if (INF.active) return infNoteOff(m);
   const h = MIDI.down.get(m); if (!h) return;
   MIDI.down.delete(m);
   if (h.follow) {   // 学曲子等待模式（按原速判）：从自己按下去的时刻算
@@ -2261,9 +2264,9 @@ function toast(msg, sticky) {
 }
 // 一首的成绩留在屏幕上，直到在下一首（或重弹的这一首）里弹对第一个音；没在播放时 10 秒后自己消失
 function toastUnstick() { if (!toast.sticky) return; toast.sticky = false; clearTimeout(toast._t); $('toast').classList.remove('show'); }
-function updatePlayBtn() { $('bPlay').innerHTML = P.playing ? '❚❚ 暂停' : '▶ 播放'; $('bPlay').classList.toggle('on', P.playing); hud(); }
+function updatePlayBtn() { const on = INF.active ? INF.run : P.playing; $('bPlay').innerHTML = on ? '❚❚ 暂停' : (INF.active ? '▶ 开始' : '▶ 播放'); $('bPlay').classList.toggle('on', on); hud(); }
 function updateSpeedLabel() {
-  const ex = S.exs[P.playing ? P.curEx : S.cur.ex];
+  const ex = INF.active ? infReadBar()?.ex : S.exs[P.playing ? P.curEx : S.cur.ex];   // 无限视奏：正在读的小节的速度
   const bpm = ex ? Math.round(ex.bpm * factor()) : 0;
   $('spdTxt').innerHTML = `${S.settings.speed}%` + (ex ? `<span class="bpm"> · ♩=${bpm}</span>` : '');
   $('spd').value = S.settings.speed;
@@ -2376,9 +2379,9 @@ function initUI() {
     $('recOv').hidden = false;
   };
   $('recClose').onclick = () => { $('recOv').hidden = true; };
-  $('bPlay').onclick = () => (P.playing ? stopPlay(true) : startPlay());
-  $('bPrev').onclick = () => seek((P.playing ? P.curEx : S.cur.ex) - (S.cur.bar > 0 && !P.playing ? 0 : 1), 0);
-  $('bNext').onclick = () => seek((P.playing ? P.curEx : S.cur.ex) + 1, 0);
+  $('bPlay').onclick = () => (INF.active ? infToggle() : P.playing ? stopPlay(true) : startPlay());
+  $('bPrev').onclick = () => INF.active || seek((P.playing ? P.curEx : S.cur.ex) - (S.cur.bar > 0 && !P.playing ? 0 : 1), 0);
+  $('bNext').onclick = () => INF.active || seek((P.playing ? P.curEx : S.cur.ex) + 1, 0);
   $('spd').oninput = (e) => setSpeed(+e.target.value);
   $('spdDn').onclick = () => setSpeed(clamp(S.settings.speed - 5, 30, 150));
   $('spdUp').onclick = () => setSpeed(clamp(S.settings.speed + 5, 30, 150));
@@ -2489,15 +2492,17 @@ async function main() {
   loadSettings();
   buildKeyboard();
   initUI();
+  infInitUI();
   applySettingsToUI();
   const h = parseInt((location.hash || '').slice(1), 10);
   const seed = Number.isFinite(h) && h > 0 ? h : Math.floor(Math.random() * 900000) + 100000;
   const lvl = lastLevel();
   await regenerate(seed, lvl);
   await learnRestore(initHash);
+  if (lsGet('sr.mode', 'sight') === 'inf' && !LM.active) await infEnter();   // 上次停在无限视奏：直接回到那里
   requestAnimationFrame(frame);
   // 通过歌曲链接打开时直接看谱，不弹使用说明
   try { if (!localStorage.getItem('sr.seenHelp') && !isSongLink(initHash)) { $('help').classList.add('show'); localStorage.setItem('sr.seenHelp', '1'); } } catch (e) { }
 }
-window.__SR = { genChords, genFeel, FEEL_PROGS, chordVoice, levelPosGet, onNoteOff, planGo, planStepLabel, planSteps, unrollOrder, pop909ToPiece, pop909clToPiece, get LM() { return LM; }, get SCL() { return SC.L; }, learnPages, parseMusicXML, parseMidi, midiToPiece, unzipMusicXML, inflateJS, learnEnter, learnExit, buildTimeline, renderAll, ensureRendered, AU, MIDI, onNoteOn, FOL, SC, posT0, setSpeed, S, P, genExercise, genRhythm, validatePiece, LEVELS, EX_PER_LEVEL, generateAll, seek, startPlay, stopPlay, buildBarVF, modsWidth };
+window.__SR = { genChords, genFeel, FEEL_PROGS, chordVoice, levelPosGet, onNoteOff, planGo, planStepLabel, planSteps, unrollOrder, pop909ToPiece, pop909clToPiece, get LM() { return LM; }, get INF() { return INF; }, infMap, get SCL() { return SC.L; }, learnPages, parseMusicXML, parseMidi, midiToPiece, unzipMusicXML, inflateJS, learnEnter, learnExit, buildTimeline, renderAll, ensureRendered, AU, MIDI, onNoteOn, FOL, SC, posT0, setSpeed, S, P, genExercise, genRhythm, validatePiece, LEVELS, EX_PER_LEVEL, generateAll, seek, startPlay, stopPlay, buildBarVF, modsWidth };
 window.addEventListener('DOMContentLoaded', main);

@@ -138,6 +138,34 @@ body.nomidi .midi{display:none!important}
 #help .close{float:right;border:none;background:#eee;border-radius:6px;padding:4px 10px;cursor:pointer}
 /* iPad 横屏等中等宽度：顶栏保持一行 */
 @media (max-width:1300px){.brand{display:none}#spd{width:110px}#top .row{gap:8px 10px}}
+/* 无限视奏 */
+#inf{display:none}
+body.inf #score{display:none}
+body.inf #inf{display:flex;flex-direction:column;height:100%}
+body.inf #bPrev,body.inf #bNext,body.inf #lLevelBox,body.inf #lExBox,body.inf #bLearn,body.inf #bRec,body.inf #bBack,body.inf #status,body.inf #bNew,body.inf #learnPanel{display:none!important}
+#top #bInf{background:#6a3fd0;border-color:#6a3fd0;color:#fff}
+.inf-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;background:#f6f1ff;border-bottom:1px solid #ddd2f5;font-size:14px;color:#3b2d63}
+.inf-head .ttl{font-size:17px;font-weight:700;color:#4b2aa8}
+.inf-head select{font-size:15px;font-weight:700}
+.inf-head .tot{margin-left:auto;font-size:15px}
+.inf-head .tot b{font-size:22px;color:#1f8a4c}
+#infWhere,#infRate{color:#6b6280;font-size:13px}
+#infDots{display:inline-flex;gap:3px;align-items:center}
+#infDots i{display:inline-block;width:10px;height:10px;border-radius:50%;background:#2bb35a}
+#infDots i.bad{background:#e0453a}
+#infDots i.rv{border-radius:2px}
+#infView{position:relative;flex:1;overflow:hidden;background:#fffdf8;display:flex;align-items:center}
+#infStrip{position:absolute;left:0;top:50%;height:0;will-change:transform}
+.infbar{position:absolute;top:0;transform:translateY(-50%);transition:opacity .12s}
+.infbar.gone{opacity:0}
+#infSig{position:absolute;left:0;top:50%;transform:translateY(-50%);background:#fffdf8;z-index:2;line-height:0}
+#infLine{position:absolute;top:8%;bottom:8%;width:3px;border-radius:2px;background:rgba(106,63,208,.35)}
+#infLine.ok{animation:infOk .5s}
+#infLine.bad{animation:infBad .5s}
+@keyframes infOk{0%{background:#2bb35a;box-shadow:0 0 12px #2bb35a}100%{background:rgba(106,63,208,.35)}}
+@keyframes infBad{0%{background:#e0453a;box-shadow:0 0 12px #e0453a}100%{background:rgba(106,63,208,.35)}}
+#infMsg{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:rgba(40,30,70,.88);color:#fff;padding:7px 16px;border-radius:10px;font-size:15px;z-index:3;max-width:90%;text-align:center}
+#infMsg[hidden]{display:none}
 /* 手机横屏等矮屏：工具栏移到左侧竖排，高度全部留给谱面 */
 .short{display:none}
 @media (max-height:520px){
@@ -163,6 +191,9 @@ body.nomidi .midi{display:none!important}
   #learnPanel .row{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px 8px;font-size:14px;padding:10px}
   #learnPanel label{display:flex;flex-wrap:wrap}
   #bLearn{grid-column:span 2}
+  #bInf{grid-column:span 2}
+  .inf-head{padding:4px 8px;gap:3px 10px;font-size:12px}
+  #infWhere{display:none}
   #bBack{grid-column:span 2;font-size:12px;padding:4px 2px!important}
   .ex-head{padding:3px 2px 0}
   .ex-no{font-size:13px}
@@ -207,6 +238,7 @@ body.nomidi .midi{display:none!important}
     <button id="bSet">⚙<span class="long"> 设置</span></button>
     <button id="bHelp">?<span class="long"> 说明</span></button>
     <button id="bLearn">📖<span class="long"> 学曲子</span></button>
+    <button id="bInf" title="谱子自己滚动、永远弹不完；正在弹的小节变空白，逼着看下一小节">∞<span class="long"> 无限视奏</span><span class="short">无限</span></button>
     <button id="bRec" title="录下你弹的，给出练习建议">🎙<span class="long"> 录音分析</span></button>
     <div id="midiHud"></div>
     <div id="status"></div>
@@ -268,7 +300,18 @@ body.nomidi .midi{display:none!important}
     </div>
   </div>
 </header>
-<div id="main"><main id="wrap"><div id="score"><div id="cursor"><div id="cbadge"></div></div></div></main>
+<div id="main"><main id="wrap"><div id="score"><div id="cursor"><div id="cbadge"></div></div></div>
+<section id="inf">
+  <div class="inf-head">
+    <span class="ttl">∞ 无限视奏</span>
+    <label>水平 <select id="infLv" title="自己选一个水平，从这里重新开始"></select><small> / 998</small></label>
+    <span id="infWhere"></span>
+    <span id="infRate"></span>
+    <span id="infDots"></span>
+    <span class="tot">总共弹对 <b id="infTotal">0</b> 次<small id="infSess"></small></span>
+  </div>
+  <div id="infView"><div id="infStrip"></div><div id="infSig"></div><div id="infLine"></div><div id="infMsg" hidden></div></div>
+</section></main>
 <div id="kbd"></div></div>
 <div id="loading"><div>正在谱写乐曲…</div><div id="loadTrack"><div id="loadBar"></div></div></div>
 <div id="toast"></div>
@@ -322,6 +365,16 @@ body.nomidi .midi{display:none!important}
     <li><b>易错小节</b>：每遍的对错按小节累计，越常错的小节底色越红，下次先练那几小节。“我弹”选右手或左手就是分手练习，另一只手由电脑弹。</li>
     <li><b>铁血丹心</b>：点“📖 学曲子”里的“简易版”“过渡版”或“原谱”按钮直接打开，谱子就在页面里，不用链接。自己载入的曲子可以点“🔗 这首曲子的链接”生成一个链接发到别的设备上（整份谱压缩在链接里，只发给自己）。</li>
     <li>有反复记号的曲子（包括 D.C.、D.S.、Fine、Coda）会按演奏顺序展开，小节号按展开后的顺序编。</li>
+  </ul>
+  <h3>无限视奏（∞ 按钮）</h3>
+  <ul>
+    <li>和分级练习、学曲子分开的一种练法：谱子排成一长条，从右往左自己滚动，<b>永远弹不完</b>。按 ▶（或在琴上弹任意键）开始，先打一小节预备拍。再点“∞ 回到分级练习”退出。</li>
+    <li><b>正在弹的小节变成空白</b>：一个小节一开始弹，它（和前面弹过的）就从谱上消失，逼着眼睛一直看后面一小节——边弹这一小节，边读下一小节。</li>
+    <li><b>每小节马上判</b>：这一小节每个音都准时弹对（早晚 0.25 秒内）、一个错键都没有、比四分音符长的音按够六成时值才抬手，才算弹对。演奏线闪绿是对、闪红是错；上方的小圆点是最近的结果（方点是复习的小节）。</li>
+    <li><b>弹错的小节会再出现</b>（标着“复习”）：第一次隔 3 个小节左右，复习弹对了下一次隔 8 个、再 20 个、再 45 个，越隔越久，按记忆曲线排；复习弹错了就从最短的间隔重新来。</li>
+    <li><b>自动调难度</b>：难度分成 998 个水平，对到分级练习从“入门”第 1 首到“十级”第 198 首的谱写方法（上方写着相当于哪一级第几首）。每个第一次见到的小节弹对就升一点、弹错就降多一点（降的是升的 7/3 倍），长期下来停在<b>七成新小节一次就能弹对</b>的难度。每次开练时一步调 4 个水平，难度每换一次方向步子减半，最小 1 个水平：先快快找到位置，再细调；连着 8 个新小节都对、或连着 3 个都错，步子加倍（最大 4）。谱子每 4 小节谱写一段，所以难度的变化要过几小节才看得到。</li>
+    <li><b>手停了不算错</b>：一整个小节一个键都没按，就当你在做别的事：这一小节不判、水平不降，谱子停下来；如果前一小节是弹到一半停下的，那一小节也不算。弹任意键从停下的地方接着弹（先打一小节预备拍）。</li>
+    <li>水平和<b>总共弹对的触键次数</b>记在这台设备上：下次打开从上次的水平接着练。也可以在“水平”里自己选一个，从那里重新开始。“节拍器”打勾会一直打拍子；“速度”滑块照样有效（谱上写的是实际速度）。无限视奏不管“我弹”设置，谱上写的都要弹。</li>
   </ul>
   <h3>快捷键</h3>
   <p><kbd>空格</kbd> 播放/暂停　<kbd>←</kbd><kbd>→</kbd>（或 <kbd>PgUp</kbd><kbd>PgDn</kbd>）上一首/下一首　<kbd>↑</kbd><kbd>↓</kbd> 速度　<kbd>M</kbd> 节拍器　<kbd>L</kbd> 循环</p>
