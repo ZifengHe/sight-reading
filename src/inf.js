@@ -11,8 +11,9 @@
  *    连着 8 个新小节都弹对、或连着 3 个都弹错（水平明显不合适了），步长加倍，最大 4。
  *    谱子每 4 小节谱写一段，用的是写这一段时的水平。
  * 4. 谱子不停：一个小节一个键都没按（看不过来、跟丢了），谱子照样往下走；接着又弹了，那一小节就算没弹对。
- *    只有连着两个小节以上、并且 6 秒以上一个键都没按，才当作手停了（在做别的事）：这几小节不算、不降水平，暂停在停下的地方；
- *    如果停之前那一小节是弹到一半停下的（后面的音都没弹、也没有错键），那一小节也不算，回到它重来。弹任意键（或 ▶）继续，先打一小节预备拍。
+ *    连着两个小节以上、并且 6 秒以上一个键都没按，当作手停了（在做别的事）：谱子不停，照样往下走，水平不升不降——
+ *    没按键的这几小节和之后没按键的小节都不算，停之前那一小节如果是弹到一半停下的（后面的音都没弹、也没有错键）也不算；
+ *    随时接着弹就行，接上的那一小节（多半是从中间接上的）也不算，从下一小节起照常判。
  * 记在这台设备上：水平（下次从这里接着练）、总共弹对的触键次数。 */
 const INF_N = 998;
 const INF_STEP0 = 4, INF_STEP_MIN = 1, INF_DOWN_K = 0.7 / 0.3;
@@ -21,7 +22,7 @@ const INF_W = 0.25;   // 早晚 0.25 秒内算准时（和分级练习一样）
 const INF_PER = 4;    // 每行 4 小节
 const INF_IDLE_S = 6; // 连着两小节以上、6 秒以上没按键：手停了
 const INF_PAD = 10;   // 当前行离视窗上边多远（像素）
-const INF = { active: false, run: false, lv: 1, total: 0, sess: 0, bars: [], rows: [], buf: [], reviews: [], pend: [], appended: 0, chunkId: 0, recent: [], dots: [], step: INF_STEP0, lastDir: 0, runLen: 0, down: new Map(), zoom: 1, cur: 0, timer: null, raf: 0, lastKey: 0, rowShown: null };
+const INF = { active: false, run: false, lv: 1, total: 0, sess: 0, bars: [], rows: [], buf: [], reviews: [], pend: [], appended: 0, chunkId: 0, recent: [], dots: [], step: INF_STEP0, lastDir: 0, runLen: 0, down: new Map(), zoom: 1, cur: 0, timer: null, raf: 0, lastKey: 0, rowShown: null, idle: false, resumeT: -1e9 };
 
 function infLoad() { const d = lsGet('sr.inf', {}); INF.lv = clamp(+d.lv || 1, 1, INF_N); INF.total = Math.max(0, d.total | 0); }
 function infSave() { lsSet('sr.inf', { lv: INF.lv, total: INF.total }); }
@@ -198,16 +199,27 @@ function infFill() {
     infAppendRow();
   }
 }
+// 无限视奏的时钟用 performance.now()，不用声音的时钟：声音没开（或被系统挂起）时谱子照样走
+function infNow() { return performance.now() / 1000; }
+function infClick(t, strong) {
+  if (!AU.ctx || AU.ctx.state !== 'running') return;
+  const d = t - infNow(); if (d < -0.02) return;
+  AU.click(AU.ctx.currentTime + Math.max(0, d), strong);
+}
 async function infStart() {
-  await AU.init();
+  if (!INF.active || INF.run) return;
+  // 声音第一次打开要等样本解码，但最多等 0.4 秒（有的设备从琴键触发时打不开声音，不能因此卡住）
+  const au = AU.init().catch(() => { });
+  if (!AU.ctx || !AU.buffers || !Object.keys(AU.buffers).length) await Promise.race([au, new Promise((r) => setTimeout(r, 400))]);
   if (!INF.active || INF.run) return;
   const k = clamp(INF.cur, 0, INF.bars.length - 1), b = INF.bars[k];
-  const now = AU.ctx.currentTime + 0.15;
+  const now = infNow() + 0.15;
   const spb = 60 / (b.ex.bpm * 24) / factor();
-  for (let x = 0; x < b.bar.len - 1e-6; x += b.ex.ts.beat) AU.click(now + x * spb, x === 0);   // 预备拍：一小节
+  for (let x = 0; x < b.bar.len - 1e-6; x += b.ex.ts.beat) infClick(now + x * spb, x === 0);   // 预备拍：一小节
   let t = now + b.bar.len * spb;
   for (let i = k; i < INF.bars.length; i++) { const it = INF.bars[i]; infTime(it, t); t = it.t1; infSetBlank(it, false); }
   INF.pend = []; INF.lastKey = INF.bars[k].t0;   // “多久没按键”从第一拍算起
+  INF.idle = false; INF.resumeT = -1e9;
   INF.run = true;
   INF.timer = setInterval(infTick, 25);
   infMsg('');
@@ -226,14 +238,14 @@ function infToggle() { if (INF.run) infPause(INF.cur, '已暂停。按 ▶（或
 
 /* ---------------- 走时间、判小节 ---------------- */
 function infTick() {
-  if (!INF.run || !AU.ctx) return;
-  const now = AU.ctx.currentTime;
+  if (!INF.run) return;
+  const now = infNow();
   while (INF.cur < INF.bars.length - 1 && INF.bars[INF.cur].t1 <= now) INF.cur++;
   for (const it of INF.bars) {
     if (it.t0 == null) continue;
     if (!it.clicked && it.t0 < now + 0.2) {
       it.clicked = true;
-      if (S.settings.metro) for (let x = 0; x < it.bar.len - 1e-6; x += it.ex.ts.beat) AU.click(it.t0 + x * it.spb, x === 0);
+      if (S.settings.metro) for (let x = 0; x < it.bar.len - 1e-6; x += it.ex.ts.beat) infClick(it.t0 + x * it.spb, x === 0);
     }
     if (!it.blank && it.t0 <= now + 0.02) infSetBlank(it, true);   // 弹到这一小节：音符消失
   }
@@ -243,7 +255,7 @@ function infTick() {
   }
   if (!INF.run) return;
   infFill();
-  // 去掉滚出视窗的行（留着当前行的上两行：暂停时可能要退回去）
+  // 去掉滚出视窗的行（留着当前行的上两行）
   const ci = INF.rows.indexOf(INF.bars[INF.cur].row);
   for (let n = ci - 2; n > 0; n--) {
     const r = INF.rows[0];
@@ -255,26 +267,36 @@ function infTick() {
 function infJudge(it, now) {
   it.judged = true;
   if (!it.exp.length) return;
-  if (!it.any) {   // 一个键都没按：先记下来，看后面接着弹了没有
-    INF.pend.push(it);
+  if (!it.any) {   // 一个键都没按
+    if (INF.idle || it.t1 <= INF.resumeT + INF_W + 0.01) { infDrop(it); return; }   // 手停着（或刚接着弹之前）：不算
+    INF.pend.push(it);   // 先记下来，看后面接着弹了没有
     if (INF.pend.length >= 2 && now - INF.lastKey >= INF_IDLE_S) infIdle();
     return;
   }
+  if (it.t0 <= INF.resumeT + INF_W) { infDrop(it); return; }   // 手停以后接着弹的那一小节（多半是从中间接上的）：不算
   for (const p of INF.pend) infApply(p, false);   // 停了一下又接着弹：没按键的小节算没跟上
   INF.pend = [];
   infApply(it, it.hit === it.exp.length && !it.wrong && !it.short);
 }
-// 手停了：没按键的几个小节不算；停之前那一小节如果是弹到一半停下的，也不算
+// 不算的小节：不调水平；如果是复习的小节，放回去过两个小节再出
+function infDrop(it) {
+  it.applied = false;
+  if (it.review != null) { it.rev = { src: it.src, bi: it.bi, stage: it.review, due: INF.appended + 2 }; INF.reviews.push(it.rev); }
+}
+// 手停了：谱子照样往下走（不暂停），水平不升不降。没按键的这几小节不算；停之前那一小节如果是弹到一半停下的，也不算。
+// 之后没按键的小节都不算，直到又按了琴键
 function infIdle() {
-  let k = INF.bars.indexOf(INF.pend[0]);
+  const k = INF.bars.indexOf(INF.pend[0]);
   const p = INF.bars[k - 1];
   if (p && p.judged && p.applied && !p.ok && !p.wrong && !p.short && p.lastHitT != null && p.exp.every((x) => x.hit || x.t > p.lastHitT)) {
     if (p.dLv != null) { INF.lv = clamp(INF.lv - p.dLv, 1, INF_N); INF.recent.pop(); }
     INF.dots.pop();
     if (p.rev) { const i = INF.reviews.indexOf(p.rev); if (i >= 0) INF.reviews.splice(i, 1); }
-    k--; infSave();
+    infDrop(p); infSave();
   }
-  infPause(k, '手停了，已暂停（停下的这几小节不算，水平不降）。弹任意键（或 ▶）从这里接着弹，先打一小节预备拍');
+  INF.pend.forEach(infDrop); INF.pend = [];
+  INF.idle = true;
+  infMsg('手停了：谱子照样往下走，水平不升不降。随时接着弹就行', true);
   infHead();
 }
 function infApply(it, ok) {
@@ -307,8 +329,9 @@ function infFlash(it, ok) {
 /* ---------------- 琴键 ---------------- */
 function infNoteOn(m) {
   if (!INF.run) { infStart(); return; }   // 停着的时候弹任意键：开始（这个键不算）
-  const t = AU.ctx.currentTime;
+  const t = infNow();
   INF.lastKey = Math.max(INF.lastKey, t);
+  if (INF.idle) { INF.idle = false; INF.resumeT = t; infMsg(''); }   // 手停以后又弹了：接着判
   const first = INF.bars.find((b) => !b.judged && b.t0 != null);
   if (!first || t < first.t0 - INF_W) return;   // 预备拍里按的不算
   let best = null, bb = null;
@@ -329,8 +352,8 @@ function infNoteOn(m) {
 function infNoteOff(m) {
   const h = INF.down.get(m); if (!h) return;
   INF.down.delete(m);
-  if (!INF.run || h.it.judged || !AU.ctx) return;
-  if (AU.ctx.currentTime < h.until) h.it.short++;   // 长音没按够 60% 就抬手
+  if (!INF.run || h.it.judged) return;
+  if (infNow() < h.until) h.it.short++;   // 长音没按够 60% 就抬手
 }
 
 /* ---------------- 画面 ---------------- */
@@ -342,7 +365,7 @@ function infCursorX(b, t) {
 }
 function infScroll(instant) {
   const b = INF.bars[INF.cur]; if (!b || !b.row) return;
-  const row = b.row, t = AU.ctx ? AU.ctx.currentTime : 0, z = row.zr, g = row.geo;
+  const row = b.row, t = infNow(), z = row.zr, g = row.geo;
   const c = $('infCur');
   c.style.transform = `translate(${Math.round(infCursorX(b, t) * z - 9)}px, ${Math.round(row.y + (g.trebleY + 18) * z)}px)`;
   c.style.height = Math.round((g.bassY - g.trebleY + 84) * z) + 'px';
@@ -363,7 +386,7 @@ function infFrame() {
   infScroll();
   INF.raf = requestAnimationFrame(infFrame);
 }
-function infMsg(s) { const el = $('infMsg'); el.textContent = s; el.hidden = !s; }
+function infMsg(s, low) { const el = $('infMsg'); el.textContent = s; el.hidden = !s; el.classList.toggle('low', !!low); }   // low：写在下边，不挡要读的谱
 function infHeadTotal() { $('infTotal').textContent = INF.total.toLocaleString('zh-CN'); $('infSess').textContent = INF.sess ? `（这次 ${INF.sess}）` : ''; }
 function infHead() {
   const n = infLvInt(), { li, ei } = infMap(n);
