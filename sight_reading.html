@@ -341,6 +341,7 @@ body.inf #bPrev,body.inf #bNext,body.inf #lLevelBox,body.inf #lExBox,body.inf #b
     <li><b>🎙 录音分析</b>：顶栏的按钮，打开“录下来分析”页（Record / StartAnalysis），随便弹什么都能给建议；按“✕ 回到练习”返回。</li>
     <li><b>循环本曲</b>：同一首反复练（第二遍以后就不算视奏了，适合难点）。</li>
     <li><b>点击谱面任意小节</b>即可从那里开始。</li>
+    <li><b>屏幕保持常亮</b>：打开本页后屏幕不会过几十秒自动变暗，分级练习、学曲子、无限视奏都一样。iPhone/iPad 上如果提示“点一下屏幕”，点一下就行（系统要求点按后才能保持常亮）。</li>
   </ul>
   <h3>连接电子琴 / MIDI 键盘（Chrome、Edge）</h3>
   <ul>
@@ -379,7 +380,6 @@ body.inf #bPrev,body.inf #bNext,body.inf #lLevelBox,body.inf #lExBox,body.inf #b
     <li><b>自动调难度</b>：难度分成 998 个水平，对到分级练习从“入门”第 1 首到“十级”第 198 首的谱写方法（上方写着相当于哪一级第几首）。每个第一次见到的小节弹对就升一点、弹错就降多一点（降的是升的 7/3 倍），长期下来停在<b>七成新小节一次就能弹对</b>的难度。每次开练时一步调 4 个水平，难度每换一次方向步子减半，最小 1 个水平：先快快找到位置，再细调；连着 8 个新小节都对、或连着 3 个都错，步子加倍（最大 4）。谱子每 4 小节谱写一段，所以难度的变化要过几小节才看得到。</li>
     <li><b>谱子永远不停，手停了不算错</b>：一个小节没跟上、一个键都没按，谱子照样往下走；接着又弹了，那一小节算没弹对。连着两个小节以上、并且 6 秒以上一个键都没按，就当作手停了（在做别的事）：谱子还是照样往下走，<b>水平不升不降</b>——没按键的小节都不算，停之前那一小节如果是弹到一半停下的也不算。<b>随时接着弹就行</b>：接上的那一小节（多半是从中间接上的）也不算，从下一小节起照常判。想真的停下，按“❚❚ 暂停”。</li>
     <li>水平和<b>总共弹对的触键次数</b>记在这台设备上：下次打开从上次的水平接着练。也可以在“水平”里自己选一个，从那里重新开始。“节拍器”打勾会一直打拍子；“速度”滑块照样有效（谱上写的是实际速度）。无限视奏不管“我弹”设置，谱上写的都要弹。</li>
-    <li>在无限视奏里<b>屏幕保持常亮</b>，不会过几十秒自动变暗；回到分级练习就恢复平常。iPhone/iPad 上如果提示“点一下屏幕”，点一下就行（系统要求点按后才能保持常亮）。</li>
   </ul>
   <h3>快捷键</h3>
   <p><kbd>空格</kbd> 播放/暂停　<kbd>←</kbd><kbd>→</kbd>（或 <kbd>PgUp</kbd><kbd>PgDn</kbd>）上一首/下一首　<kbd>↑</kbd><kbd>↓</kbd> 速度　<kbd>M</kbd> 节拍器　<kbd>L</kbd> 循环</p>
@@ -5032,12 +5032,10 @@ async function infEnter() {
   infMsg(`从水平 ${infLvInt()} 开始。按 ▶（或弹任意键）开始，先打一小节预备拍`);
   infHead(); updatePlayBtn();
   if (!INF.raf) INF.raf = requestAnimationFrame(infFrame);
-  infWake(true);   // 屏幕常亮
 }
 function infExit() {
   infStop();
   INF.active = false;
-  infWake(false);
   document.body.classList.remove('inf');
   lsSet('sr.mode', 'sight');
   $('bInf').innerHTML = '∞<span class="long"> 无限视奏</span><span class="short">无限</span>';
@@ -5294,10 +5292,10 @@ function infInitUI() {
 }
 
 /* ---------------- 屏幕常亮 ----------------
- * 在无限视奏里不让屏幕自动变暗、锁屏（用户要求：几十秒后屏幕变暗会干扰练习）。
+ * 打开本页就不让屏幕自动变暗、锁屏，分级练习、学曲子、无限视奏都一样（用户要求：几十秒后屏幕变暗会干扰练习）。
  * 1. 浏览器支持 Screen Wake Lock 就用它；切到别的页面时浏览器会自动放掉，回来再要一次。
  * 2. iPhone/iPad（包括 MIDIWeb Browser 这类 App 里的网页）不一定支持或不一定生效，另外循环播放一段 2 秒、看不见的无声视频：
- *    iOS 在播放视频时不会自动变暗。视频要在手指点按时才能开始播放，所以进入无限视奏、按 ▶、或点屏幕时启动。 */
+ *    iOS 在播放视频时不会自动变暗。视频要在手指点按时才能开始播放，所以第一次点屏幕（任何按钮都算）时启动。 */
 const INF_NOSLEEP_MP4 = 'data:video/mp4;base64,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Y2hyb21hX21lPTEgdHJlbGxpcz0xIDh4OGRjdD0wIGNxbT0wIGRlYWR6b25lPTIxLDExIGZhc3RfcHNraXA9MSBjaHJvbWFfcXBfb2Zmc2V0PS00IHRocmVhZHM9MSBsb29rYWhlYWRfdGhyZWFkcz0xIHNsaWNlZF90aHJlYWRzPTAgbnI9MCBkZWNpbWF0ZT0xIGludGVybGFjZWQ9MCBibHVyYXlfY29tcGF0PTAgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTAgd2VpZ2h0cD0wIGtleWludD0yNTAga2V5aW50X21pbj0xIHNjZW5lY3V0PTQwIGludHJhX3JlZnJlc2g9MCByY19sb29rYWhlYWQ9NDAgcmM9Y3JmIG1idHJlZT0xIGNyZj0yMy4wIHFjb21wPTAuNjAgcXBtaW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4yMACAAAAAD2WIhAXzn///D0UAAVefgAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAAB0GaOAvnOoABGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBw==';
 const WAKE = { lock: null, vid: null, want: false };
 const infIsIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -5329,15 +5327,18 @@ function infWakeVideo() {
   }
   if (WAKE.vid.paused) {   // 不是点按触发的会被拒绝：提示点一下屏幕，下次点按再试
     const p = WAKE.vid.play();
-    if (p && p.catch) p.catch(() => { if (WAKE.want && !WAKE.lock && !WAKE.hinted) { WAKE.hinted = true; toast('点一下屏幕，屏幕就会保持常亮（不会自动变暗）'); } });
+    // 刚打开页面时别的提示（例如 MIDI）也在显示：等 3 秒，到时还没点过屏幕再提示，只提示一次
+    if (p && p.catch) p.catch(() => setTimeout(() => { if (WAKE.want && WAKE.vid.paused && !WAKE.hinted) { WAKE.hinted = true; toast('点一下屏幕，屏幕就会保持常亮（不会自动变暗）'); } }, 3000));
   }
 }
 function infWakeInit() {
+  WAKE.want = true;
   document.addEventListener('visibilitychange', () => { if (WAKE.want && !document.hidden) infWake(true); });
   // 点按屏幕或按钮：重新要一次（iOS 的视频只能在点按时开始播放）
   const poke = () => { if (WAKE.want && (!WAKE.lock || (WAKE.vid && WAKE.vid.paused))) infWake(true); };
   document.addEventListener('pointerdown', poke, true);
   document.addEventListener('keydown', poke, true);
+  infWake(true);
 }
 </script>
 </body>
