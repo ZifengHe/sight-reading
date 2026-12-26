@@ -164,10 +164,12 @@ async function infEnter() {
   infMsg(`从水平 ${infLvInt()} 开始。按 ▶（或弹任意键）开始，先打一小节预备拍`);
   infHead(); updatePlayBtn();
   if (!INF.raf) INF.raf = requestAnimationFrame(infFrame);
+  infWake(true);   // 屏幕常亮
 }
 function infExit() {
   infStop();
   INF.active = false;
+  infWake(false);
   document.body.classList.remove('inf');
   lsSet('sr.mode', 'sight');
   $('bInf').innerHTML = '∞<span class="long"> 无限视奏</span><span class="short">无限</span>';
@@ -418,6 +420,54 @@ function infInitUI() {
     infReset(); infMsg(`从水平 ${infLvInt()} 开始。按 ▶（或弹任意键）开始，先打一小节预备拍`); infHead(); sel.blur();
   };
   $('bInf').onclick = () => (INF.active ? infExit() : infEnter());
+  infWakeInit();
   let rt = null;
   window.addEventListener('resize', () => { if (!INF.active) return; clearTimeout(rt); rt = setTimeout(() => { if (INF.run) infPause(INF.cur, '窗口大小变了，已暂停。按 ▶（或弹任意键）接着弹'); infRelayout(); }, 250); });
+}
+
+/* ---------------- 屏幕常亮 ----------------
+ * 在无限视奏里不让屏幕自动变暗、锁屏（用户要求：几十秒后屏幕变暗会干扰练习）。
+ * 1. 浏览器支持 Screen Wake Lock 就用它；切到别的页面时浏览器会自动放掉，回来再要一次。
+ * 2. iPhone/iPad（包括 MIDIWeb Browser 这类 App 里的网页）不一定支持或不一定生效，另外循环播放一段 2 秒、看不见的无声视频：
+ *    iOS 在播放视频时不会自动变暗。视频要在手指点按时才能开始播放，所以进入无限视奏、按 ▶、或点屏幕时启动。 */
+const INF_NOSLEEP_MP4 = 'data:video/mp4;base64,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Y2hyb21hX21lPTEgdHJlbGxpcz0xIDh4OGRjdD0wIGNxbT0wIGRlYWR6b25lPTIxLDExIGZhc3RfcHNraXA9MSBjaHJvbWFfcXBfb2Zmc2V0PS00IHRocmVhZHM9MSBsb29rYWhlYWRfdGhyZWFkcz0xIHNsaWNlZF90aHJlYWRzPTAgbnI9MCBkZWNpbWF0ZT0xIGludGVybGFjZWQ9MCBibHVyYXlfY29tcGF0PTAgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTAgd2VpZ2h0cD0wIGtleWludD0yNTAga2V5aW50X21pbj0xIHNjZW5lY3V0PTQwIGludHJhX3JlZnJlc2g9MCByY19sb29rYWhlYWQ9NDAgcmM9Y3JmIG1idHJlZT0xIGNyZj0yMy4wIHFjb21wPTAuNjAgcXBtaW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4yMACAAAAAD2WIhAXzn///D0UAAVefgAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAAB0GaOAvnOoABGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBw==';
+const WAKE = { lock: null, vid: null, want: false };
+const infIsIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+async function infWake(on) {
+  WAKE.want = on;
+  if (!on) {
+    if (WAKE.lock) { try { await WAKE.lock.release(); } catch (e) { } WAKE.lock = null; }
+    if (WAKE.vid) WAKE.vid.pause();
+    return;
+  }
+  if (document.hidden) return;
+  let ok = false;
+  if (navigator.wakeLock && navigator.wakeLock.request) {
+    try {
+      if (!WAKE.lock) { WAKE.lock = await navigator.wakeLock.request('screen'); WAKE.lock.addEventListener('release', () => { WAKE.lock = null; }); }
+      ok = true;
+    } catch (e) { ok = false; }   // 例如嵌在别的网页里、没有权限
+  }
+  if (!ok || infIsIOS()) infWakeVideo();
+}
+function infWakeVideo() {
+  if (!WAKE.vid) {
+    const v = document.createElement('video');
+    v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.setAttribute('aria-hidden', 'true'); v.loop = true; v.preload = 'auto';
+    v.src = INF_NOSLEEP_MP4;
+    Object.assign(v.style, { position: 'fixed', left: '0', top: '0', width: '1px', height: '1px', opacity: '0.01', pointerEvents: 'none', zIndex: '-1' });
+    document.body.appendChild(v);
+    WAKE.vid = v;
+  }
+  if (WAKE.vid.paused) {   // 不是点按触发的会被拒绝：提示点一下屏幕，下次点按再试
+    const p = WAKE.vid.play();
+    if (p && p.catch) p.catch(() => { if (WAKE.want && !WAKE.lock && !WAKE.hinted) { WAKE.hinted = true; toast('点一下屏幕，屏幕就会保持常亮（不会自动变暗）'); } });
+  }
+}
+function infWakeInit() {
+  document.addEventListener('visibilitychange', () => { if (WAKE.want && !document.hidden) infWake(true); });
+  // 点按屏幕或按钮：重新要一次（iOS 的视频只能在点按时开始播放）
+  const poke = () => { if (WAKE.want && (!WAKE.lock || (WAKE.vid && WAKE.vid.paused))) infWake(true); };
+  document.addEventListener('pointerdown', poke, true);
+  document.addEventListener('keydown', poke, true);
 }
