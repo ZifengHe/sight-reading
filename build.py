@@ -30,7 +30,9 @@ rec = rec.replace(VTAG, '<script>window.Vex = parent.Vex;</script>')
 rec_js = json.dumps(rec, ensure_ascii=False).replace('</', '<\\/').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
 for name, code in [('vexflow', vex), ('app', app)]:
     assert '</script' not in code.lower(), name
-out = (tpl.replace('/*__ICON__*/', make_icon())
+import datetime
+ver = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).strftime('%Y-%m-%d %H:%M')
+out = (tpl.replace('/*__VER__*/', ver).replace('/*__ICON__*/', make_icon())
           .replace('/*__VEXFLOW__*/', vex)
           .replace('/*__SAMPLES__*/', 'window.PIANO_SAMPLES=' + json.dumps(samples, separators=(',', ':')) + ';')
           .replace('/*__RECORD__*/""', rec_js)

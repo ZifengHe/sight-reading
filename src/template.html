@@ -26,6 +26,7 @@ button,label,#top,#kbd{-webkit-user-select:none;user-select:none}
   padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 #top .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 14px;max-width:1400px;margin:0 auto}
 #top button{background:var(--bar2);color:var(--barTxt);border:1px solid #3c414c;border-radius:8px;padding:6px 11px;cursor:pointer}
+.ver{opacity:.6;font-size:12px}
 #top button:hover{background:#353a45}
 #bPlay{background:var(--accent)!important;border-color:var(--accent)!important;color:#fff!important;font-weight:600;min-width:92px}
 #bPlay.on{background:#c0392b!important;border-color:#c0392b!important}
@@ -265,6 +266,8 @@ body.inf #bPrev,body.inf #bNext,body.inf #lLevelBox,body.inf #lExBox,body.inf #b
       <label>谱面大小 <input type="range" id="zoom" min="50" max="100" step="5" value="100"></label>
       <button id="bNew">🎲 换一套新谱</button>
       <span id="seedTxt"></span>
+      <button id="bClear" title="清除这台设备上存的进度和设置，恢复成第一次打开的样子">🗑 清除本机记录</button>
+      <span class="ver">版本 /*__VER__*/</span>
     </div>
   </div>
   <div id="learnPanel" hidden>

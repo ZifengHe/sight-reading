@@ -3,6 +3,11 @@
  * 视奏练习 —— 从入门到十级的自动生成钢琴谱
  * 结构：工具 → 乐理 → 节奏/和声素材 → 级别配置 → 生成器 → 渲染 → 音频 → 播放/跟随 → UI
  * ===================================================================== */
+// 出错时把错误写在屏幕上（手机上看不到控制台），方便照着说给我听
+const ERRSEEN = new Set();
+function showErr(m) { m = String(m || '').slice(0, 160); if (!m || ERRSEEN.has(m)) return; ERRSEEN.add(m); try { toast('程序出错：' + m, true); } catch (e) { } }
+window.addEventListener('error', (e) => showErr(e.message + (e.lineno ? ' @' + e.lineno : '')));
+window.addEventListener('unhandledrejection', (e) => showErr(e.reason && (e.reason.message || e.reason)));
 const VF = Vex.Flow;
 const LETTERS = 'cdefgab';
 const STEP = [0, 2, 4, 5, 7, 9, 11];
@@ -1653,6 +1658,10 @@ const AU = {
   ctx: null, master: null, buffers: {}, ready: false, live: [],
   async init() {
     unlockIOSAudio();
+    if (this.ctx && this.stuck) {   // 上次播放时声音时钟停住了：丢掉这个，换一个新的
+      const old = this.ctx; this.ctx = null; this.stuck = false; this.live = [];
+      try { old.close(); } catch (e) { }
+    }
     if (this.ctx) { if (this.ctx.state !== 'running') { try { await this.ctx.resume(); } catch (e) { } } return; }
     const C = window.AudioContext || window.webkitAudioContext;
     this.ctx = new C({ latencyHint: 'interactive' });
@@ -1749,6 +1758,7 @@ async function startPlay() {
   }
   P.anchors = [{ ctx: now, t0: startT0, f: factor() }];
   P.startT0 = startT0;
+  clockWatchReset();
   P.nextIdx = lowerBound(S.ev, bI === 0 ? startT0 : ex.bars[bI].t0);
   P.playing = true;
   P.timer = setInterval(schedule, 25);
@@ -1906,8 +1916,27 @@ function flipTo(exIdx, smooth = false) {
 }
 
 let lastFrame = performance.now(), lastStatusBar = null;
+// 声音时钟停住（iPad 上实测：预备拍停在 5 不动）：谱子、光标都跟着这个时钟走，停住就什么都不动了。
+// 停住 1 秒：试着让它接着走；再过 1.5 秒还不走：停下来、说清楚，下次按 ▶ 换一个新的声音时钟。
+const CLK = { p: 0, c: 0, tried: false };
+function clockWatchReset() { CLK.p = performance.now() / 1000; CLK.c = AU.ctx ? AU.ctx.currentTime : 0; CLK.tried = false; }
+function clockStuck(pn) {
+  const c = AU.ctx.currentTime;
+  if (c - CLK.c > 0.02 || document.hidden) { CLK.p = pn; CLK.c = c; CLK.tried = false; return false; }
+  if (pn - CLK.p > 3) { CLK.p = pn; return false; }   // 很久没刷新画面（例如切到后台刚回来）：重新计时
+  if (!CLK.tried && pn - CLK.p > 1) { CLK.tried = true; CLK.p = pn; try { AU.ctx.resume().catch(() => { }); } catch (e) { } return false; }
+  if (CLK.tried && pn - CLK.p > 1.5) {
+    const st = AU.ctx.state;
+    AU.stuck = true;
+    stopPlay(false);
+    toast(`声音时钟停住了（${st}），谱子走不动。再按一次 ▶ 试试；还不行就把 App 从后台划掉再打开`, true);
+    return true;
+  }
+  return false;
+}
 function frame() {
   const nowP = performance.now(); const dt = Math.min(0.1, (nowP - lastFrame) / 1000); lastFrame = nowP;
+  if (P.playing && AU.ctx && clockStuck(nowP / 1000)) return requestAnimationFrame(frame);
   if (P.playing && AU.ctx) {
     const now = AU.ctx.currentTime;
     // 高亮队列
@@ -2493,6 +2522,14 @@ async function main() {
   buildKeyboard();
   initUI();
   infInitUI();
+  $('bClear').onclick = () => {
+    if (!confirm('清除这台设备上存的练习进度和设置（每一级练到第几首、无限视奏的水平、学曲子的记录和载入的曲子），恢复成第一次打开的样子？')) return;
+    try { for (const k of Object.keys(localStorage)) if (k.startsWith('sr.')) localStorage.removeItem(k); } catch (e) { }
+    // 学曲子载入的曲子存在 IndexedDB 里，一起删掉；删完（或 1 秒后）重新打开
+    let done = false; const go = () => { if (!done) { done = true; location.reload(); } };
+    try { const rq = indexedDB.deleteDatabase('sr-learn'); rq.onsuccess = rq.onerror = rq.onblocked = go; } catch (e) { }
+    setTimeout(go, 1000);
+  };
   applySettingsToUI();
   const h = parseInt((location.hash || '').slice(1), 10);
   const seed = Number.isFinite(h) && h > 0 ? h : Math.floor(Math.random() * 900000) + 100000;

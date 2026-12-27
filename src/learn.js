@@ -1513,6 +1513,7 @@ function learnStartPlay() {
   P.countIn = { from: startT0, to: sb.t0, ex: sb.ex, bar: sb };
   P.anchors = [{ ctx: now, t0: startT0, f: factor() }];
   P.startT0 = startT0;
+  clockWatchReset();
   P.nextIdx = lowerBound(S.ev, sb.t0);
   P.playing = true;
   P.timer = setInterval(schedule, 25);
