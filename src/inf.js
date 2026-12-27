@@ -418,33 +418,6 @@ function infInitUI() {
     infReset(); infMsg(`从水平 ${infLvInt()} 开始。按 ▶（或弹任意键）开始，先打一小节预备拍`); infHead(); sel.blur();
   };
   $('bInf').onclick = () => (INF.active ? infExit() : infEnter());
-  infWakeInit();
   let rt = null;
   window.addEventListener('resize', () => { if (!INF.active) return; clearTimeout(rt); rt = setTimeout(() => { if (INF.run) infPause(INF.cur, '窗口大小变了，已暂停。按 ▶（或弹任意键）接着弹'); infRelayout(); }, 250); });
-}
-
-/* ---------------- 屏幕常亮 ----------------
- * 打开本页就不让屏幕自动变暗，分级练习、学曲子、无限视奏都一样（用户要求：几十秒后屏幕变暗会干扰练习）。
- * 只用 Screen Wake Lock；切到别的页面时浏览器会自动放掉，回来、或点屏幕、按键时再要一次。
- * 不再用循环播放无声视频的办法：iPhone 上那段视频一播放，网页的声音时钟就停住，
- * 分级练习的预备拍停在 5 不动（用户实测）。 */
-const WAKE = { lock: null, want: false, busy: false };
-async function infWake(on) {
-  WAKE.want = on;
-  if (!on) { if (WAKE.lock) { try { await WAKE.lock.release(); } catch (e) { } WAKE.lock = null; } return; }
-  if (document.hidden || WAKE.lock || WAKE.busy || !(navigator.wakeLock && navigator.wakeLock.request)) return;
-  WAKE.busy = true;
-  try {
-    const l = await navigator.wakeLock.request('screen');
-    WAKE.lock = l; l.addEventListener('release', () => { if (WAKE.lock === l) WAKE.lock = null; });
-  } catch (e) { }   // 例如嵌在别的网页里、没有权限：什么也不做，不影响练习
-  WAKE.busy = false;
-}
-function infWakeInit() {
-  WAKE.want = true;
-  document.addEventListener('visibilitychange', () => { if (WAKE.want && !document.hidden) infWake(true); });
-  const poke = () => { if (WAKE.want && !WAKE.lock) infWake(true); };
-  document.addEventListener('pointerdown', poke, true);
-  document.addEventListener('keydown', poke, true);
-  infWake(true);
 }
