@@ -1992,6 +1992,7 @@ const MIDI = { connected: false, access: null, held: new Set(), bound: new WeakS
 function midiHandle(msg) {
   if (!msg || !msg.data) return;
   if (typeof msg === 'object') { if (MIDI.seen.has(msg)) return; MIDI.seen.add(msg); }
+  MIDI.msgs = (MIDI.msgs || 0) + 1;
   const st = msg.data[0], d1 = msg.data[1], d2 = msg.data[2]; const cmd = st & 0xf0;
   if (cmd === 0x90 && d2 > 0) {
     const now = performance.now(), last = MIDI.lastOn.get(d1);
@@ -2126,40 +2127,63 @@ function showScore(gi, again) {
   if (!P.playing) toast._t = setTimeout(toastUnstick, 10000);
   hud();
 }
-// auto：打开页面时自动连（浏览器支持 Web MIDI 就连，不用再点按钮）；之后插上、拔掉键盘也会自动更新
+// 打开页面时自动连（auto），没发现键盘就每 3 秒重新连一次，点屏幕时也重新连一次；点“🎹 连接 MIDI 键盘”每次都重新连
+// （不重用上一次的连接：有的 iOS 上的 Web MIDI 实现，连上以后再插的键盘收不到，要重新连才行）
 async function connectMidi(auto) {
   if (!navigator.requestMIDIAccess) { toast('当前浏览器不支持 Web MIDI，请用 Chrome / Edge 打开'); return; }
-  if (MIDI.access) { MIDI.bind(); if (!auto) toast(MIDI.connected ? 'MIDI 键盘已经连上了' : '没发现 MIDI 键盘：插上后会自动连接'); return; }
-  try {
-    const acc = await navigator.requestMIDIAccess();
-    MIDI.access = acc;
-    const bind = () => {
-      let n = 0;
-      acc.inputs.forEach((inp) => {
-        n++;
-        // 有些 iOS 上的 Web MIDI 实现只支持其中一种写法，两种都挂上；同一个事件对象只处理一次
-        // 设备状态一变 bind 就会再跑一遍：每个输入口只挂一次，否则同一下按键会被处理好几遍（多出来的几遍都被记成错键）
-        inp.onmidimessage = midiHandle;
-        if (inp.addEventListener && !MIDI.bound.has(inp)) { MIDI.bound.add(inp); try { inp.addEventListener('midimessage', midiHandle); } catch (e) { } }
-      });
-      const was = MIDI.connected;
-      MIDI.connected = n > 0;
-      if (!MIDI.connected) { MIDI.down.clear(); HUD.held.clear(); }
-      document.getElementById('bMidi').textContent = n ? `🎹 已连接 ${n} 个 MIDI 设备` : '🎹 未发现 MIDI 设备（插上后会自动连接）';
-      document.getElementById('midiDiag').textContent = n ? 'MIDI：已自动连接键盘。' : 'MIDI：浏览器支持，还没发现键盘，插上后会自动连接。';
-      if (MIDI.connected !== was) toast(MIDI.connected ? `已连接 MIDI 键盘（${n} 个设备）：按任意键，顶栏会显示键名` : 'MIDI 键盘断开了：重新插上会自动连接');
-      document.getElementById('cFollow').disabled = !MIDI.connected;
-      if (LM.active) { learnHudUpdate(); learnUpdatePanel(); }
-      if (MIDI.connected && P.playing && P.mode === 'play' && AU.ctx && (!SC[P.visEx] || !SC[P.visEx].exp.length)) resetScore(P.visEx, posT0(AU.ctx.currentTime));
-      hud();
-    };
-    MIDI.bind = bind;
-    bind(); acc.onstatechange = bind;
-  } catch (e) {   // 自动连接失败（例如嵌在别的网页里不给用 MIDI）：只写在设置里，不弹提示打扰
+  if (MIDI.pending) return;
+  MIDI.pending = true;
+  let acc;
+  try { acc = await navigator.requestMIDIAccess(); }
+  catch (e) {   // 自动连接失败（例如嵌在别的网页里不给用 MIDI）：只写在设置里，不弹提示打扰
+    MIDI.pending = false; MIDI.denied = true;
     if (auto) document.getElementById('midiDiag').textContent = 'MIDI：自动连接失败（' + e.message + '），可以点下面的“🎹 连接 MIDI 键盘”再试。';
     else toast('无法访问 MIDI：' + e.message);
+    return;
   }
+  MIDI.pending = false; MIDI.denied = false;
+  if (MIDI.access && MIDI.access !== acc) {   // 放掉上一次的连接，免得同一下按键收到两遍
+    const old = MIDI.access;
+    try { old.onstatechange = null; old.inputs.forEach((inp) => { inp.onmidimessage = null; try { inp.removeEventListener && inp.removeEventListener('midimessage', midiHandle); } catch (e) { } MIDI.bound.delete(inp); }); } catch (e) { }
+  }
+  MIDI.access = acc;
+  let first = true;
+  const bind = () => {
+    if (MIDI.access !== acc) return;
+    const names = [];
+    acc.inputs.forEach((inp) => {
+      names.push(inp.name || '键盘');
+      // 有些 iOS 上的 Web MIDI 实现只支持其中一种写法，两种都挂上；同一个事件对象只处理一次
+      // 设备状态一变 bind 就会再跑一遍：每个输入口只挂一次，否则同一下按键会被处理好几遍（多出来的几遍都被记成错键）
+      inp.onmidimessage = midiHandle;
+      if (inp.addEventListener && !MIDI.bound.has(inp)) { MIDI.bound.add(inp); try { inp.addEventListener('midimessage', midiHandle); } catch (e) { } }
+    });
+    const n = names.length, was = MIDI.connected;
+    MIDI.connected = n > 0; MIDI.names = names.join('、');
+    if (!MIDI.connected) { MIDI.down.clear(); HUD.held.clear(); }
+    document.getElementById('bMidi').textContent = n ? `🎹 已连接 ${n} 个 MIDI 设备（点一下重新连接）` : '🎹 未发现 MIDI 设备（插上后会自动连接）';
+    midiDiagUpdate();
+    if (MIDI.connected !== was) toast(MIDI.connected ? `已连接 MIDI 键盘：${MIDI.names}。按任意键，顶栏会显示键名` : 'MIDI 键盘断开了：重新插上会自动连接');
+    else if (first && !auto) toast(MIDI.connected ? `已重新连接：${MIDI.names}` : '没发现 MIDI 键盘：检查线有没有插好，插上后会自动连接');
+    first = false;
+    document.getElementById('cFollow').disabled = !MIDI.connected;
+    if (LM.active) { learnHudUpdate(); learnUpdatePanel(); }
+    if (MIDI.connected && P.playing && P.mode === 'play' && AU.ctx && (!SC[P.visEx] || !SC[P.visEx].exp.length)) resetScore(P.visEx, posT0(AU.ctx.currentTime));
+    hud();
+  };
+  bind(); acc.onstatechange = bind;
 }
+// 设置里的 MIDI 一行：连上了哪些设备、一共收到多少个 MIDI 信号（琴键、踏板等）。
+// 连上了、按键时这个数不变，说明信号没到页面（线、转接头、琴的 USB 设置）；数在变但不显示键名，是页面的问题。
+function midiDiagUpdate() {
+  const el = document.getElementById('midiDiag'); if (!el) return;
+  el.textContent = MIDI.connected ? `MIDI：已连接 ${MIDI.names}，收到信号 ${MIDI.msgs || 0} 个` : `MIDI：浏览器支持，还没发现键盘，插上后会自动连接（收到信号 ${MIDI.msgs || 0} 个）`;
+}
+setInterval(() => {
+  if (MIDI.msgsShown !== MIDI.msgs) { MIDI.msgsShown = MIDI.msgs; midiDiagUpdate(); }
+  if (MIDI.access && !MIDI.connected && !MIDI.pending && !MIDI.denied && !document.hidden && (MIDI.retryN = (MIDI.retryN || 0) + 1) % 6 === 0) connectMidi(true);   // 没发现键盘：每 3 秒重连一次
+}, 500);
+document.addEventListener('pointerdown', () => { if (MIDI.access && !MIDI.connected && !MIDI.pending) connectMidi(true); }, true);
 const FOL = { idx: 0, need: new Set(), got: new Set(), timer: null, x: 0 };
 function startFollow() {
   P.mode = 'follow'; P.playing = true;
