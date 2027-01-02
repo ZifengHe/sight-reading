@@ -2029,13 +2029,16 @@ function sweepMisses(t) {
 const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const noteName = (m) => NOTE_NAMES[m % 12] + (Math.floor(m / 12) - 1);
 // MIDI 状态小窗：最近收到的音、实时分数、上一首成绩（手机横屏时顶栏状态被隐藏，所以单独放一个）
-const HUD = { note: '', noteT: 0, last: '' };
+// 按下的键名：按着的键都显示（和弦一起显示），全部松开后再留 2 秒，方便判断连线、键盘移调有没有问题
+const HUD = { note: '', noteT: 0, last: '', held: new Set() };
+function hudKeys() { HUD.note = [...HUD.held].sort((a, b) => a - b).map(noteName).join(' ') || HUD.note; HUD.noteT = performance.now(); hud(); }
+const hudKeyOn = () => HUD.held.size > 0 || (HUD.note && performance.now() - HUD.noteT < 2000);
 function hud() {
   const el = document.getElementById('midiHud'); if (!el) return;
   if (!MIDI.connected && !LM.active) { el.classList.remove('on'); return; }
   const parts = [];
   if (!MIDI.connected) { el.innerHTML = `<span>${LM.hud}</span>`; el.classList.add('on'); return; }   // 学曲子模式、没连 MIDI：只显示练习进度
-  if (HUD.note && performance.now() - HUD.noteT < 1500) parts.push('🎹 ' + HUD.note); else parts.push('🎹');
+  if (hudKeyOn()) parts.push('<b class="hudkey">🎹 ' + HUD.note + '</b>'); else parts.push('🎹');
   const sc = SC[scKey()];
   if (P.playing && sc && sc.exp.length) parts.push(`✓${sc.hit} ✗${sc.miss} 错${sc.wrong}` + (sc.short ? ` 抬早${sc.short}` : '') + (P.mode === 'follow' && sc.tim && sc.tim.length ? ` 不准时${sc.tbad}` : ''));
   else if (!P.playing) parts.push('按 ▶ 播放后跟着弹');
@@ -2044,10 +2047,10 @@ function hud() {
   el.innerHTML = parts.map((x) => `<span>${x}</span>`).join('');
   el.classList.add('on');
 }
-setInterval(() => { if (HUD.note && performance.now() - HUD.noteT >= 1500) { HUD.note = ''; hud(); } }, 500);
+setInterval(() => { if (HUD.note && !hudKeyOn()) { HUD.note = ''; hud(); } }, 250);
 function onNoteOn(m, vel) {
   keyHl(m, true, 'user');
-  HUD.note = noteName(m); HUD.noteT = performance.now(); hud();
+  HUD.held.add(m); hudKeys();
   if (!P.playing && !INF.active && !onNoteOn.hinted) { onNoteOn.hinted = true; toast('已收到琴键：按 ▶ 播放后跟着弹，弹对变绿、漏掉变红；想让光标等你，在设置里打开“等待模式”'); }
   if (S.settings.midiSound && AU.ctx) AU.note(m, AU.ctx.currentTime, 0.6, 0.4 + vel / 200);
   if (INF.active) return infNoteOn(m);   // 无限视奏自己判（见 inf.js）
@@ -2080,6 +2083,7 @@ function onNoteOn(m, vel) {
 const HOLD_FRAC = 0.6;
 function onNoteOff(m) {
   keyHl(m, false, 'user');
+  if (HUD.held.delete(m)) hudKeys();
   if (INF.active) return infNoteOff(m);
   const h = MIDI.down.get(m); if (!h) return;
   MIDI.down.delete(m);
@@ -2122,8 +2126,10 @@ function showScore(gi, again) {
   if (!P.playing) toast._t = setTimeout(toastUnstick, 10000);
   hud();
 }
-async function connectMidi() {
+// auto：打开页面时自动连（浏览器支持 Web MIDI 就连，不用再点按钮）；之后插上、拔掉键盘也会自动更新
+async function connectMidi(auto) {
   if (!navigator.requestMIDIAccess) { toast('当前浏览器不支持 Web MIDI，请用 Chrome / Edge 打开'); return; }
+  if (MIDI.access) { MIDI.bind(); if (!auto) toast(MIDI.connected ? 'MIDI 键盘已经连上了' : '没发现 MIDI 键盘：插上后会自动连接'); return; }
   try {
     const acc = await navigator.requestMIDIAccess();
     MIDI.access = acc;
@@ -2136,15 +2142,23 @@ async function connectMidi() {
         inp.onmidimessage = midiHandle;
         if (inp.addEventListener && !MIDI.bound.has(inp)) { MIDI.bound.add(inp); try { inp.addEventListener('midimessage', midiHandle); } catch (e) { } }
       });
+      const was = MIDI.connected;
       MIDI.connected = n > 0;
-      document.getElementById('bMidi').textContent = n ? `🎹 已连接 ${n} 个 MIDI 设备` : '🎹 未发现 MIDI 设备（插上后重试）';
+      if (!MIDI.connected) { MIDI.down.clear(); HUD.held.clear(); }
+      document.getElementById('bMidi').textContent = n ? `🎹 已连接 ${n} 个 MIDI 设备` : '🎹 未发现 MIDI 设备（插上后会自动连接）';
+      document.getElementById('midiDiag').textContent = n ? 'MIDI：已自动连接键盘。' : 'MIDI：浏览器支持，还没发现键盘，插上后会自动连接。';
+      if (MIDI.connected !== was) toast(MIDI.connected ? `已连接 MIDI 键盘（${n} 个设备）：按任意键，顶栏会显示键名` : 'MIDI 键盘断开了：重新插上会自动连接');
       document.getElementById('cFollow').disabled = !MIDI.connected;
       if (LM.active) { learnHudUpdate(); learnUpdatePanel(); }
       if (MIDI.connected && P.playing && P.mode === 'play' && AU.ctx && (!SC[P.visEx] || !SC[P.visEx].exp.length)) resetScore(P.visEx, posT0(AU.ctx.currentTime));
       hud();
     };
+    MIDI.bind = bind;
     bind(); acc.onstatechange = bind;
-  } catch (e) { toast('无法访问 MIDI：' + e.message); }
+  } catch (e) {   // 自动连接失败（例如嵌在别的网页里不给用 MIDI）：只写在设置里，不弹提示打扰
+    if (auto) document.getElementById('midiDiag').textContent = 'MIDI：自动连接失败（' + e.message + '），可以点下面的“🎹 连接 MIDI 键盘”再试。';
+    else toast('无法访问 MIDI：' + e.message);
+  }
 }
 const FOL = { idx: 0, need: new Set(), got: new Set(), timer: null, x: 0 };
 function startFollow() {
@@ -2426,7 +2440,7 @@ function initUI() {
   $('cMidiSound').onchange = (e) => { S.settings.midiSound = e.target.checked; saveSettings(); };
   $('vol').oninput = (e) => { S.settings.vol = +e.target.value; AU.setVol(S.settings.vol / 100); saveSettings(); };
   $('zoom').onchange = (e) => { S.settings.scale = +e.target.value; saveSettings(); rerender(); };
-  $('bMidi').onclick = connectMidi;
+  $('bMidi').onclick = () => connectMidi(false);
   $('cFollow').onchange = (e) => { S.settings.follow = e.target.checked; if (P.playing) { stopPlay(true); } };
   $('bNew').onclick = () => regenerate(Math.floor(Math.random() * 900000) + 100000, S.exs[S.cur.ex].li);
   $('bSet').onclick = () => { $('settings').hidden = !$('settings').hidden; };
@@ -2493,7 +2507,6 @@ async function main() {
   const initHash = location.hash;   // 每首曲子的链接（#pop=… / #z=…），在生成乐谱改写网址之前先记下
   cursor.el = $('cursor'); cursor.badge = $('cbadge');
   // MIDI 状态：设置面板里始终显示一行，方便在 iPhone 等设备上确认浏览器到底有没有提供 Web MIDI
-  const coarse = window.matchMedia && matchMedia('(pointer:coarse)').matches;
   const midiInfo = () => {
     const g = Object.getOwnPropertyNames(window).filter((n) => /midi/i.test(n));
     const nv = []; for (const k in navigator) if (/midi/i.test(k)) nv.push(k);
@@ -2503,8 +2516,8 @@ async function main() {
   };
   const midiReady = (late) => {
     document.body.classList.remove('nomidi');
-    $('midiDiag').textContent = 'MIDI：浏览器支持' + (late ? '（页面打开后才出现）' : '') + '，插上键盘后点下面的“🎹 连接 MIDI 键盘”。';
-    if (coarse) toast('检测到 MIDI 支持：点 ⚙ 设置 → 🎹 连接 MIDI 键盘');
+    $('midiDiag').textContent = 'MIDI：浏览器支持' + (late ? '（页面打开后才出现）' : '') + '，正在连接…';
+    connectMidi(true);
   };
   if (navigator.requestMIDIAccess) midiReady(false);
   else {
